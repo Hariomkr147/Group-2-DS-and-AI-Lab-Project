@@ -32,8 +32,18 @@ def classifier_model() -> str:
 
 
 def socratic_model() -> str:
-    """The model that writes replies and suggests misconceptions (SOCRATIC_PROVIDER), for trace labels."""
+    """The model that writes replies (SOCRATIC_PROVIDER), for trace labels."""
     return llm.model_name("SOCRATIC_PROVIDER", DEFAULT_PROVIDER)
+
+
+def _misconception_env() -> str:
+    """MISCONCEPTION_PROVIDER when it is set, else SOCRATIC_PROVIDER (the misconception model follows the reply model)."""
+    return "MISCONCEPTION_PROVIDER" if os.environ.get("MISCONCEPTION_PROVIDER", "").strip() else "SOCRATIC_PROVIDER"
+
+
+def misconception_model() -> str:
+    """The model that suggests misconceptions, for trace labels."""
+    return llm.model_name(_misconception_env(), DEFAULT_PROVIDER)
 
 
 # The NCERT grounded replies come from the same fine-tuned Qwen, hosted at NCERT_MODEL_URL (see _hosted).
@@ -289,11 +299,12 @@ def _read_misconception(reply: str) -> tuple[str, str] | None:
 def diagnose_misconception(question: str, learner_answer: str, correct_answer: str) -> str | None:
     """Third layer of the misconception detector, after the rule patterns and the expression search.
 
-    The Socratic model suggests the misconception behind a wrong answer. For a numeric answer it must also give
+    The model (MISCONCEPTION_PROVIDER, else SOCRATIC_PROVIDER) suggests the misconception behind a wrong answer.
+    For a numeric answer it must also give
     the wrong calculation, and code checks that the calculation uses the problem's numbers and equals the learner's
     answer; otherwise nothing is returned. A non-numeric answer (a concept, a word) cannot be checked, so the
     sentence is kept as an unconfirmed suggestion. None when the model is off, down, unsure or fails a check."""
-    provider = os.environ.get("SOCRATIC_PROVIDER", DEFAULT_PROVIDER).strip().lower()
+    provider = os.environ.get(_misconception_env(), DEFAULT_PROVIDER).strip().lower()
     if provider in TEMPLATES_ONLY or not learner_answer.strip():
         return None
     data = {"problem": question[:600], "correct_answer": correct_answer[:100], "student_answer": learner_answer[:200]}

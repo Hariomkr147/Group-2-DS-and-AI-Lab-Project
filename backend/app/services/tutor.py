@@ -1289,7 +1289,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
             found = misconception.detect(asked.text, attempt, asked.answer, session.learner_id)   # rules, search
             if not found:
                 found = socratic.diagnose_misconception(asked.text, attempt, asked.answer)        # then the model
-                found_by = socratic.socratic_model() if found else ""
+                found_by = socratic.misconception_model() if found else ""
         if found:
             trace.emit("diagnosis", f"Misconception detector ({found_by})" if found_by else "Misconception detector",
                        f"possible sticking point: {str(found).replace('_', ' ')[:120]}")
