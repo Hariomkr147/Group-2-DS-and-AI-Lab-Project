@@ -482,7 +482,7 @@ def judge_and_record(items: list[dict]) -> None:
 
 
 _MODE_WORDS = {"explain": "an explanation", "hint": "a hint", "guide": "the next step to try", "review": "feedback on your working"}
-_GENERATION_WORDS = {"hosted": "written by the fine-tuned Qwen model from the textbook passage",
+_GENERATION_WORDS = {"hosted": f"written by {socratic.GROUNDED_MODEL} from the textbook passage",
                      "extractive": "taken from the textbook passage (model unavailable or its draft was rejected)"}
 
 
@@ -528,7 +528,7 @@ def _ncert_reply(db: Session, session: SessionRow, text: str, passage: dict, con
         reply = f"Recheck the arithmetic in step {slip}. Evaluate both sides separately. Do they have the same value?"
         generation = "extractive"
     else:
-        trace.emit("generation", "Writing the reply",
+        trace.emit("generation", f"Writing the reply ({socratic.GROUNDED_MODEL})",
                    f"{_MODE_WORDS.get(mode, mode)}, grounded in “{ncert.topic_title(passage['heading'])}”")
         arithmetic = _PLAIN_CALCULATION.fullmatch(problem)
         reply, generation = socratic.grounded(
@@ -539,7 +539,7 @@ def _ncert_reply(db: Session, session: SessionRow, text: str, passage: dict, con
     # Any turn on an open topic may hold an attempt (the router can read "a+b=45" as a new exercise): the judge,
     # run after the reply is sent, decides from the tutor's reply and says "none" when nothing was answered.
     if followup or mode == "review":
-        trace.emit("learner_model", "Learner model (AKT)", "your reply will be judged after this answer, then your skill level updates")
+        trace.emit("learner_model", "Learner model (AKT)", f"your reply will be judged by {socratic.classifier_model()} after this answer, then your skill level updates")
         db.info.setdefault(PENDING_JUDGEMENTS, []).append({
             "learner_id": session.learner_id, "course_id": session.course_id, "session_id": session.id,
             "concept_id": concept, "student": text, "tutor": reply, "problem": problem or context,
@@ -880,7 +880,7 @@ def _handle_ncert(db: Session, session: SessionRow, text: str, new_topic: bool,
     choice = (socratic.choose_option(text, _last_tutor_text(db, session), [o["label"] for o in options])
               if unresolved and options and not new_topic else None)
     if options and unresolved and not new_topic:
-        trace.emit("classifier", "Choice reader (Qwen)",
+        trace.emit("classifier", f"Choice reader ({socratic.classifier_model()})",
                    f"picked: {options[choice - 1]['label']}" if choice else "no option picked")
     if choice:
         chosen = options[choice - 1]["filters"]
@@ -996,7 +996,7 @@ def _handle_ncert(db: Session, session: SessionRow, text: str, new_topic: bool,
                                 Action.REDIRECT, InputLabel.OFF_TOPIC)
         label = socratic.classify_message(text, topic_open=bool(state.get("passage_id")))   # the model reads what the rules and retrieval could not place
         log.info("Message classifier label: %s", label)
-        trace.emit("classifier", "Message classifier (Qwen)",
+        trace.emit("classifier", f"Message classifier ({socratic.classifier_model()})",
                    f"label: {label.replace('_', ' ')}" if label else "no label (model unavailable or unsure)")
         if label == "understood":
             return _move_on(db, session, text, state)
@@ -1161,7 +1161,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
     # A weak router answer request still redirects with Qwen off, unless Qwen says "other".
     numeric = guardrails.numeric_answer(text)
     checked = None if numeric else socratic.check_input(text)
-    trace.emit("input_check", "Safety check (Qwen)",
+    trace.emit("input_check", f"Safety check ({socratic.classifier_model()})",
                "skipped: the message is a number" if numeric
                else f"label: {checked.replace('_', ' ')}" if checked else "model unavailable, so the classifier decides alone")
     if checked == "abusive":
@@ -1185,7 +1185,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
         turn = socratic.classify_turn(text, state.get("last_reply") or _last_tutor_text(db, session),
                                       ncert.topic_title(state.get("chapter_heading") or "") if is_ncert else "")
         log.info("Turn classifier label: %s", turn)
-        trace.emit("classifier", "Turn classifier (Qwen)",
+        trace.emit("classifier", f"Turn classifier ({socratic.classifier_model()})",
                    f"label: {turn.replace('_', ' ')}" if turn else "model unavailable, so the intent classifier decides")
     if is_ncert and not new_topic and topic_heading is None and (session.pending or {}).get("passage_id"):
         moved = _move_through_lesson(db, session, text)        # before the chat classifier, which reads "got it" as thanks
@@ -1202,7 +1202,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
     if not assessment and not explicit_switch:                # everyday conversation first: the classifier is unsure on these
         quick = _converse_ncert(db, session, text, turn) if is_ncert else _converse_pack(db, session, text, asked)
         if quick:
-            trace.emit("conversation", "Conversation classifier", "everyday message (greeting, thanks, menu and so on)")
+            trace.emit("conversation", f"Conversation classifier ({socratic.classifier_model()})","everyday message (greeting, thanks, menu and so on)")
             return quick
         if asked and not is_ncert and turn == "working":
             return _respond(db, session, text, "Thanks for showing your thinking. Keep going with that step: "
@@ -1276,16 +1276,23 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
         trace.emit("grading", "Answer check", "correct" if correct else "not correct yet")
         if not correct and working:
             finding = step_finder.find(asked.text, asked.answer, working, asked.hint)
-            trace.emit("diagnosis", "Step checker", f"first wrong step: {finding.step}" if finding else "no wrong step found")
+            # An arithmetic slip is found by code; anything else was asked of the step finder model.
+            checker = "Step checker" if finding and finding.source == "arithmetic" else f"Step checker ({step_finder.model()})"
+            trace.emit("diagnosis", checker, f"first wrong step: {finding.step}" if finding else "no wrong step found")
+        found_by = ""                              # the model that suggested the misconception, if one did
         if finding and finding.source == "arithmetic":
             pass                                   # a slip in the sums is not a misconception
         elif finding and finding.error:
             found = finding.error                  # the model's one-sentence suggestion, unconfirmed
+            found_by = step_finder.model()
         elif not correct:
-            found = (misconception.detect(asked.text, attempt, asked.answer, session.learner_id)   # rules, search
-                     or socratic.diagnose_misconception(asked.text, attempt, asked.answer))     # then the model
+            found = misconception.detect(asked.text, attempt, asked.answer, session.learner_id)   # rules, search
+            if not found:
+                found = socratic.diagnose_misconception(asked.text, attempt, asked.answer)        # then the model
+                found_by = socratic.socratic_model() if found else ""
         if found:
-            trace.emit("diagnosis", "Misconception detector", f"possible sticking point: {str(found).replace('_', ' ')[:120]}")
+            trace.emit("diagnosis", f"Misconception detector ({found_by})" if found_by else "Misconception detector",
+                       f"possible sticking point: {str(found).replace('_', ' ')[:120]}")
         wrong_without_working = not correct and not working
         learner_model.record(db, session.learner_id, session.course_id, session.id,
                              session.current_concept, correct)
@@ -1306,7 +1313,9 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
             seen = [i for i in seen if i != question.id] + [question.id]  # most recent last
     session.pending = {**question.model_dump(), "seen": seen} if question else {"seen": seen}   # after DONE keep only the history
 
-    trace.emit("generation", "Writing the reply", f"{_ACTION_WORDS.get(action, action.value)} on {concept.name}")
+    # Only hint and probe replies are written by the model; the rest come from templates.
+    trace.emit("generation", f"Writing the reply ({socratic.socratic_model()})" if action in socratic.MODEL_ACTIONS
+               else "Writing the reply", f"{_ACTION_WORDS.get(action, action.value)} on {concept.name}")
     reply_text = socratic.write(action, concept, question, text)
     if guardrails.leaks_answer(reply_text, question.answer if question else None):
         reply_text = f"Let's think step by step. What do you already know about {concept.name}?"

@@ -1,4 +1,9 @@
 const TOKEN_KEY = 'tutor_token';
+
+// Request deadlines in ms, set in frontend/.env (Vite reads them at build/dev-server start).
+const envMs = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
+const API_TIMEOUT_MS = envMs(import.meta.env.VITE_API_TIMEOUT_MS, 90_000);
+const STREAM_TIMEOUT_MS = envMs(import.meta.env.VITE_STREAM_TIMEOUT_MS, 120_000);
 let token = readStored(TOKEN_KEY);
 
 export function readStored(key) {
@@ -31,7 +36,7 @@ export async function api(path, body, signal) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
-  const deadline = AbortSignal.timeout(90_000);
+  const deadline = AbortSignal.timeout(API_TIMEOUT_MS);
   let response;
   let data;
   try {
@@ -63,7 +68,7 @@ export async function apiStream(path, body, onStep, signal) {
   const sentToken = auth.token;
   const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' };
   if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
-  const deadline = AbortSignal.timeout(120_000);
+  const deadline = AbortSignal.timeout(STREAM_TIMEOUT_MS);
   const failed = (message, status) => Object.assign(new Error(message), { status });
   let response;
   try {

@@ -31,7 +31,8 @@ class _Model:
 @pytest.mark.parametrize("reply, label", [
     ("resume", "resume"), (" Understood.", "understood"), ("'basics'", "basics"), ("PREREQUISITES", "prerequisites"),
     ("main_topic", "main_topic"), ("Deepest", "deepest"),
-    ("other", None), ("I think they want the basics", None), ("", None),
+    ("other", None), ("I think they want the basics", "basics"), ("", None), ("no idea", None),
+    ("they ask the tutor to explain, but it doesn't fit. other", None),   # reasoning first: the last label wins
 ])
 def test_path_classifier_keeps_only_its_labels(monkeypatch, fake_path_classifier, reply, label):
     from app.services import llm

@@ -30,6 +30,31 @@ DEFAULT_PROVIDER = "qwen_finetuned"
 TEMPLATES_ONLY = ("", "templates", "none")   # SOCRATIC_PROVIDER values that switch the model off
 
 
+def classifier_model() -> str:
+    """The model behind the classifiers (MESSAGE_CLASSIFIER_PROVIDER), for trace labels."""
+    return llm.model_name("MESSAGE_CLASSIFIER_PROVIDER", DEFAULT_PROVIDER)
+
+
+def socratic_model() -> str:
+    """The model that writes replies and suggests misconceptions (SOCRATIC_PROVIDER), for trace labels."""
+    return llm.model_name("SOCRATIC_PROVIDER", DEFAULT_PROVIDER)
+
+
+# The NCERT grounded replies come from the same fine-tuned Qwen, hosted at NCERT_MODEL_URL (see _hosted).
+GROUNDED_MODEL = llm.QwenFinetuned.model
+
+
+def _label(reply: str, labels) -> str | None:
+    """The label in a classifier reply. The model is told to answer with one word but sometimes reasons first
+    ("... it doesn't fit the other categories. other"), so an exact reply wins, else the last label that appears
+    as a whole word. None when no label appears."""
+    reply = reply.strip().lower().strip(" .\"'`")
+    if reply in labels:
+        return reply
+    found = re.findall(r"\b(" + "|".join(map(re.escape, labels)) + r")\b", reply)
+    return found[-1] if found else None
+
+
 def _template(action: Action, concept: Concept, question: Question | None) -> str:
     q = question.text if question else ""
     if action == Action.ASK:
@@ -97,12 +122,13 @@ def chat(question: Question | None, learner_text: str, history: list[tuple[str, 
         max_tokens = max(64, int(os.environ.get("SOCRATIC_CHAT_MAX_TOKENS", "800")))
     except ValueError:
         max_tokens = 800
-    trace.emit("generation", "Socratic model", f"asking {provider} to write a conversational reply")
+    label = f"Socratic model ({socratic_model()})"
+    trace.emit("generation", label, "writing a conversational reply")
     try:
         text = llm.get_provider(provider).generate(prompt, system, max_tokens).strip()
     except Exception as e:
         log.warning("Socratic chat unavailable (%s): %s", provider, type(e).__name__)
-        trace.emit("generation", "Socratic model", "unavailable, so a fixed reply is used")
+        trace.emit("generation", label, "unavailable, so a fixed reply is used")
         return None
     if text and text[-1] not in ".?!":
         ends = [m.end() for m in re.finditer(r"[.?!](?=\s)", text)]
@@ -137,8 +163,8 @@ def classify_message(text: str, topic_open: bool = False) -> str | None:
     except Exception as e:
         log.warning("Message classifier unavailable (%s): %s", provider, type(e).__name__)
         return None
-    reply = reply.strip().lower().strip(" .\"'`")
-    if reply in MESSAGE_LABELS and (topic_open or reply not in ("understood", "summarize", "retry")):
+    reply = _label(reply, MESSAGE_LABELS)
+    if reply and (topic_open or reply not in ("understood", "summarize", "retry")):
         return reply
     log.warning("Message classifier reply rejected (%s)", provider)
     return None
@@ -170,8 +196,7 @@ def is_problem(text: str) -> bool | None:
     except Exception as e:
         log.warning("Problem classifier unavailable (%s): %s", provider, type(e).__name__)
         return None
-    label = reply.strip().lower().strip(" .\"'`")
-    return {"problem": True, "concept": False}.get(label)
+    return {"problem": True, "concept": False}.get(_label(reply, ("problem", "concept")))
 
 
 TURN_LABELS = ("answer", "working", "refers_back", "hint", "explain", "problem", "topic_switch", "other")
@@ -218,8 +243,8 @@ def classify_turn(text: str, tutor_message: str = "", topic: str = "") -> str | 
     except Exception as e:
         log.warning("Turn classifier unavailable (%s): %s", provider, type(e).__name__)
         return None
-    label = reply.strip().lower().strip(" .\"'`")
-    if label in TURN_LABELS:
+    label = _label(reply, TURN_LABELS)
+    if label:
         return label
     log.warning("Turn classifier reply rejected (%s)", provider)
     return None
@@ -296,8 +321,8 @@ def check_input(text: str) -> str | None:
     except Exception as e:
         log.warning("Input check unavailable (%s): %s", provider, type(e).__name__)
         return None
-    label = reply.strip().lower().strip(" .\"'`")
-    if label in INPUT_LABELS:
+    label = _label(reply, INPUT_LABELS)
+    if label:
         return label
     log.warning("Input check reply rejected (%s)", provider)
     return None
@@ -342,7 +367,7 @@ def classify_path(text: str, detour: bool = False) -> str | None:
     except Exception as e:
         log.warning("Path classifier unavailable (%s): %s", provider, type(e).__name__)
         return None
-    label = reply.strip().lower().strip(" .\"'`")
+    label = _label(reply, PATH_LABELS + ("other",))   # "other" is a valid reply: it means no move, so None
     return label if label in PATH_LABELS else None
 
 

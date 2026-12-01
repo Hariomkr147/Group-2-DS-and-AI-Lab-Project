@@ -140,6 +140,11 @@ def parse(reply: str) -> tuple[int | None, str]:
     return (int(cut_off[1]), "") if cut_off else (None, "")
 
 
+def model() -> str:
+    """The model that finds the wrong step (STEP_FINDER_PROVIDER), for trace labels."""
+    return llm.model_name("STEP_FINDER_PROVIDER", DEFAULT_PROVIDER)
+
+
 def _ask_model(question: str, answer: str, hint: str, working: list[str]) -> tuple[int, str] | None:
     provider = os.environ.get("STEP_FINDER_PROVIDER", DEFAULT_PROVIDER).strip().lower()
     if provider in MODEL_OFF:

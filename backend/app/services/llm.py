@@ -3,7 +3,7 @@
 Env:
   LLM_PROVIDER   gemini (default) | openai | anthropic | ollama | qwen_finetuned
   qwen_finetuned:  QWEN_URL, QWEN_API_KEY (printed by the hosting notebook), optional QWEN_TIMEOUT
-  gemini:     GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION, GEMINI_MODEL   (Google ADC)
+  gemini:     GEMINI_API_KEY, or GOOGLE_CLOUD_PROJECT + GOOGLE_CLOUD_LOCATION (Google ADC); GEMINI_MODEL
   openai:     OPENAI_API_KEY, OPENAI_MODEL, optional OPENAI_BASE_URL
   anthropic:  ANTHROPIC_API_KEY, ANTHROPIC_MODEL
   ollama:     OLLAMA_BASE_URL (default http://localhost:11434/v1), OLLAMA_MODEL
@@ -46,15 +46,19 @@ class Provider:
 class Gemini(Provider):
     name = "gemini"
 
-    def __init__(self):
-        self.model = os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview")
+    def __init__(self, model: str | None = None):
+        self.model = model or os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview")
         self.location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
         self._client = None
 
     def ready(self):
         if self._client is None:
-            import google.auth
             from google import genai
+            api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+            if api_key:                       # Gemini Developer API key: no Google Cloud project needed
+                self._client = genai.Client(api_key=api_key)
+                return
+            import google.auth
             try:
                 _, adc_project = google.auth.default()
             except Exception as e:
@@ -192,7 +196,7 @@ class QwenFinetuned(Provider):
     - or the Kaggle notebook's tunnel URL (hosting-qwen.ipynb) with the key that notebook prints.
     """
     name = "qwen_finetuned"
-    model = "qwen-3-test"
+    model = "Qwen3.5-4B fine-tuned"
     MAX_NEW_TOKENS = 1096
 
     def ready(self):
@@ -226,11 +230,27 @@ class QwenFinetuned(Provider):
 
 def get_provider(name: str | None = None) -> Provider:
     name = (name or DEFAULT_PROVIDER).lower()
+    if name.startswith("gemini:"):     # "gemini:<model id>": Gemini with its own model, e.g. for the classifiers
+        if name not in _cache:
+            _cache[name] = Gemini(name.split(":", 1)[1].strip())
+        return _cache[name]
     if name not in PROVIDERS:
         raise HTTPException(400, f"Unknown LLM provider '{name}'. Choose one of: {', '.join(PROVIDERS)}")
     if name not in _cache:
         _cache[name] = {"gemini": Gemini, "anthropic": Anthropic, "qwen_finetuned": QwenFinetuned}.get(name, lambda: OpenAICompatible(name))()
     return _cache[name]
+
+
+def model_name(env_var: str, default: str = "qwen_finetuned") -> str:
+    """The model id behind the provider `env_var` picks, for trace labels: "off" when it switches the model off,
+    the provider name when it is not a known provider."""
+    provider = os.environ.get(env_var, default).strip().lower()
+    if provider in ("", "templates", "none"):
+        return "off"
+    try:
+        return get_provider(provider).model or provider
+    except Exception:
+        return provider
 
 
 def generate(prompt: str, system: str | None = None, max_tokens: int = 512, provider: str | None = None) -> str:
