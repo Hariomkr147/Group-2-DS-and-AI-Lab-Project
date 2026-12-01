@@ -32,6 +32,14 @@
     {
       "key": "token",
       "value": ""
+    },
+    {
+      "key": "embeddingUrl",
+      "value": "https://21f1006125-qwen3-embedding-0-6b-demo.hf.space"
+    },
+    {
+      "key": "embeddingApiKey",
+      "value": ""
     }
   ],
   "item": [
@@ -1030,6 +1038,114 @@
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
                   "pm.test('ends with done event', () => pm.expect(pm.response.text()).to.include('event: done'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Embedding Space",
+      "description": "Qwen3-Embedding-0.6B on Hugging Face (backend/model_hosting/embedding-space). Set embeddingApiKey to NCERT_EMBEDDING_API_KEY from backend/.env. Do not save the key into this file. The first call can be slow if the Space was asleep.",
+      "item": [
+        {
+          "name": "Embed query",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{embeddingApiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"what is photosynthesis\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{embeddingUrl}}/embed",
+              "host": [
+                "{{embeddingUrl}}"
+              ],
+              "path": [
+                "embed"
+              ]
+            },
+            "description": "Returns the query embedding. The Space adds the NCERT query instruction, so send only the question."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('model and revision match the NCERT corpus', () => {",
+                  "  pm.expect(r.model).to.eql('Qwen/Qwen3-Embedding-0.6B');",
+                  "  pm.expect(r.revision).to.eql('97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3');",
+                  "});",
+                  "pm.test('1024-dim unit vector', () => {",
+                  "  pm.expect(r.embedding).to.have.lengthOf(1024);",
+                  "  const norm = r.embedding.reduce((s, x) => s + x * x, 0);",
+                  "  pm.expect(Math.abs(norm - 1)).to.be.below(0.001);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Embed query - wrong key (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer wrong-key"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"what is photosynthesis\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{embeddingUrl}}/embed",
+              "host": [
+                "{{embeddingUrl}}"
+              ],
+              "path": [
+                "embed"
+              ]
+            },
+            "description": "Checks that the endpoint rejects a bad key."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401));"
                 ]
               }
             }
