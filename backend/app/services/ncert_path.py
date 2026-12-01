@@ -10,9 +10,11 @@ Stack entries live in `session.stack` as {"passage_id", "heading", "chapter"}. C
 """
 STUCK_LIMIT = 2        # help requests in a row (hint, "I still don't understand") before stepping back
 WRONG_LIMIT = 2        # judged-wrong answers in a row on the open topic before stepping back
-# Which prerequisite to step back to is read from the learner's own history (learner_model.readiness, over all
-# their sessions): the weakest one first. A step back the answers asked for is skipped when every prerequisite is
-# already known (readiness at or above controller.WEAK): the gap is then in this topic, so the tutor keeps helping.
+# Which prerequisite to step back to is read from the learner's own history (over all their sessions): an answered
+# topic below its threshold first, weakest first; then an untried one (no answers on its concept or chapter), to
+# check it; untried topics never count as weak or known. A step back the answers asked for is skipped when every prerequisite is
+# already known (readiness at or above its mastery threshold, mastery_policy): the gap is then in this topic, so the
+# tutor keeps helping.
 # No depth limit: a detour can go as deep as the prerequisites go. It cannot loop (new_ones skips topics already
 # on the way) and it ends, because each prerequisite is an earlier topic in a finite corpus.
 

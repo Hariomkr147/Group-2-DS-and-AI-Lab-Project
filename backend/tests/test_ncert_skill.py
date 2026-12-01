@@ -1,6 +1,6 @@
-"""NCERT skill level: the tutor's reply is judged in the background, recorded, and shown on a 1 to 10 scale."""
+"""NCERT answers: the tutor's reply is judged in the background, recorded, and shown as mastery per subject."""
 from app.db import CourseRow, SessionLocal, SessionRow
-from app.services import llm, ncert, socratic, tutor
+from app.services import learner_model, llm, ncert, socratic, tutor
 
 
 class _FakeModel:
@@ -36,22 +36,22 @@ def _item(correct_word, concept="7-maths-gegp1-8"):
             "student": "my answer", "tutor": correct_word, "problem": ""}
 
 
-def test_skill_level_from_judged_answers(client, monkeypatch):
+def test_judged_answers_update_mastery_and_skill_level(client, monkeypatch):
     monkeypatch.delenv("KT_MODEL", raising=False)                 # smoothed accuracy, no torch needed
-    _ncert_session()
-    empty = client.get("/learners/l1/skill", params={"grade": 7, "subject": "maths"}).json()
-    assert empty["level"] is None and empty["answers"] == 0
+    _ncert_session(learner="admin")                                # /mastery is readable only by the signed-in learner
+    assert client.get("/learners/admin/mastery").json()["subjects"] == []
 
     verdicts = {"right": True, "wrong": False, "unclear": None}
     monkeypatch.setattr(socratic, "judge_attempt", lambda student, reply, problem="": verdicts[reply])
-    tutor.judge_and_record([_item("right"), _item("right"), _item("wrong"), _item("unclear")])
+    items = [_item("right"), _item("right"), _item("wrong"), _item("unclear")]
+    tutor.judge_and_record([{**item, "learner_id": "admin"} for item in items])
 
-    skill = client.get("/learners/l1/skill", params={"grade": 7, "subject": "maths"}).json()
-    # 2 right of 3 judged (the unclear one is not recorded): (2 + 1) / (3 + 2) = 0.6 -> 1 + 9 * 0.6 = 6.4 -> 6
-    assert skill == {"grade": 7, "subject": "maths", "level": 6, "source": "accuracy", "answers": 3, "correct": 2}
-    other = client.get("/learners/l1/skill", params={"grade": 7, "subject": "science"}).json()
-    assert other["level"] is None                                  # classes and subjects never mix
-
-
-def test_skill_rejects_unknown_class(client):
-    assert client.get("/learners/l1/skill", params={"grade": 5, "subject": "maths"}).status_code == 422
+    # 2 right of 3 judged (the unclear one is not recorded): (2 + 1) / (3 + 2) = 0.6
+    (maths,) = client.get("/learners/admin/mastery").json()["subjects"]   # classes and subjects never mix
+    assert (maths["grade"], maths["subject"], maths["mastery"], maths["source"]) == (7, "maths", 0.6, "accuracy")
+    assert (maths["answers"], maths["correct"], maths["mastered"]) == (3, 2, False)
+    # the 1 to 10 level the memory summary quotes: 1 + 9 * 0.6 = 6.4 -> 6
+    with SessionLocal() as db:
+        level = learner_model.skill_level(db, "admin", ncert.COURSE_ID, 7, "maths")
+        assert (level["level"], level["answers"]) == (6, 3)
+        assert learner_model.skill_level(db, "admin", ncert.COURSE_ID, 7, "science")["level"] is None

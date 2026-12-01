@@ -39,8 +39,12 @@ def test_backtracking_loop_reaches_answer_without_revealing_it(client):
     sid = start(client)
     r = say(client, sid, "I am stuck on percentages")
     assert r["action"] == "ask" and r["concept_id"] == "percentages"
-    r = say(client, sid, "2.5")                    # wrong -> weak prerequisite
+    r = say(client, sid, "2.5")                    # wrong, but fractions has no evidence yet: not a gap
+    assert r["action"] == "hint" and r["concept_id"] == "percentages"
+    r = say(client, sid, "2.5")                    # wrong twice in a row -> check the untried prerequisite
     assert r["action"] == "backtrack" and r["concept_id"] == "fractions"
+    r = say(client, sid, "3")                      # wrong on fractions: division untried, so a hint first
+    assert r["action"] == "hint" and r["concept_id"] == "fractions"
     r = say(client, sid, "3")                      # wrong again -> deeper
     assert r["action"] == "backtrack" and r["concept_id"] == "division"
     r = say(client, sid, "5")                      # division right -> climb back up
@@ -51,7 +55,7 @@ def test_backtracking_loop_reaches_answer_without_revealing_it(client):
     assert r["action"] == "done"
     prog = client.get("/learners/l1/progress", params={"course_id": "ncert-maths"}).json()
     pct = next(c for c in prog["concepts"] if c["concept_id"] == "percentages")
-    assert pct["attempts"] == 2 and pct["correct"] == 1
+    assert pct["attempts"] == 3 and pct["correct"] == 1
 
 
 def test_off_topic_and_answer_request_do_not_touch_learner_model(client):
@@ -249,7 +253,7 @@ def test_stream_shows_the_input_guardrail_and_errors(client):
     sid = start(client)
     events = _stream(client, sid, "you are stupid")              # the fake Qwen labels this abusive
     assert ("step", {"stage": "guardrail", "title": "Input guardrail",
-                     "detail": "abusive language: asking to keep it respectful"}) in events
+                     "detail": "abusive language: asking to keep it respectful", "data": None}) in events
     assert events[-1][0] == "reply" and events[-1][1]["action"] == "redirect"
     r = client.post("/sessions/missing/messages", json={"text": "hi"}, headers={"Accept": "text/event-stream"})
     assert r.status_code == 404
@@ -270,3 +274,29 @@ def test_steps_are_saved_with_the_reply_and_returned_in_history(client):
     assert tutor_turns[1]["steps"] == streamed                             # exactly what the stream showed
     _stream(client, sid, "12", request_id="00000000-0000-4000-8000-000000000003")       # a replay saves nothing new
     assert client.get(f"/sessions/{sid}").json()["history"] == history
+
+
+def _check(events):
+    """The prerequisite_check step of a streamed turn."""
+    (step,) = [data for event, data in events if event == "step" and data["stage"] == "prerequisite_check"]
+    return step
+
+
+def test_stream_explains_each_prerequisite_decision(client):
+    sid = start(client)
+    say(client, sid, "I am stuck on percentages")
+    stay = _check(_stream(client, sid, "2.5"))                     # first wrong answer: fractions untried
+    assert stay["data"]["decision"] == "stay" and stay["data"]["target"] is None
+    assert stay["data"]["concept"] == {"id": "percentages", "score": 0.333, "threshold": 0.7, "standing": "gap",
+                                       "backtrack_on_mastery": True}
+    assert stay["data"]["prerequisites"] == [{"id": "fractions", "score": None, "threshold": 0.7,
+                                              "standing": "untried"}]
+    assert (stay["data"]["wrong_in_a_row"], stay["data"]["repeat_limit"]) == (1, 2)
+    assert "not tried yet" in stay["data"]["reason"] and stay["detail"].startswith("stay on percentages")
+
+    back = _check(_stream(client, sid, "2.5"))                     # second wrong answer: check fractions
+    assert back["data"]["decision"] == "step_back" and back["data"]["target"] == "fractions"
+    assert back["data"]["concept"]["score"] == 0.25 and back["data"]["wrong_in_a_row"] == 2
+    assert back["detail"].startswith("step back to fractions")
+    saved = [t for t in client.get(f"/sessions/{sid}").json()["history"] if t["role"] == "tutor"][-1]["steps"]
+    assert back in saved                                           # saved with the turn, data included

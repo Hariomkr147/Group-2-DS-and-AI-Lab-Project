@@ -132,7 +132,8 @@ def test_pack_tutor_says_where_we_are_after_a_backtrack(client):
     path = f"/sessions/{sid}/messages"
     assert "haven't started" in client.post(path, json={"text": "where are we?"}).json()["reply"]
     client.post(path, json={"text": "I am stuck on percentages"})
-    client.post(path, json={"text": "2.5"})                     # wrong: steps back to fractions
+    client.post(path, json={"text": "2.5"})                     # wrong: a hint first (fractions untried)
+    client.post(path, json={"text": "2.5"})                     # wrong again: steps back to fractions
     reply = client.post(path, json={"text": "which topic are we on?"}).json()["reply"]
     assert "Fractions" in reply and "Percentages" in reply
 

@@ -73,6 +73,20 @@ def test_two_wrong_answers_step_back_to_the_weakest_prerequisite(lesson, verdict
     assert "answers on this topic weren't right" in back["reply"]
 
 
+def test_an_answered_gap_comes_before_an_untried_topic(lesson, verdicts):
+    client, path = lesson
+    sid = client.post("/sessions", json={"course_id": "ncert", "grade": 7, "subject": "maths"}).json()["session_id"]
+    with SessionLocal() as db:                    # integers answered: 2 right of 3 -> (2 + 1) / (3 + 2) = 0.6 < 0.7
+        for ok in (True, True, False):
+            learner_model.record(db, "admin", "ncert", sid, ncert.concept_id(INTEGERS_CH), ok)
+        db.commit()
+    verdicts += [False, False]                    # fractions never tried: it used to count as 0.5 and win
+    client.post(path, json={"text": "x = 5"})
+    client.post(path, json={"text": "x = 7"})
+    back = client.post(path, json={"text": "x = 9"}).json()
+    assert back["action"] == "backtrack" and "Integers" in back["reply"] and "Fractions" not in back["reply"]
+
+
 def test_a_worded_answer_to_the_tutors_question_is_reviewed_not_searched(lesson):
     # Qwen labels this reply an answer (tests/fake_classifier.py), even though none of its words are in the topic
     # heading: it is reviewed on the open topic, and the lesson fixture fails the test if it is searched again.
@@ -230,3 +244,22 @@ def test_continue_button_resumes_an_earlier_chat(lesson):
     sid = client.post("/sessions", json={"course_id": "ncert"}).json()["session_id"]
     resumed = client.post(f"/sessions/{sid}/messages", json={"text": "Continue where I left off.", "resume": True}).json()
     assert resumed["action"] == "advance" and "Picking up where you left off" in resumed["reply"]
+
+
+def test_step_back_event_has_scores_thresholds_and_decision(lesson, verdicts):
+    import json
+    client, path = lesson
+    _knows(client, INTEGERS_CH)                                    # integers known: (3 + 1) / (3 + 2) = 0.8
+    verdicts += [False, False]
+    client.post(path, json={"text": "x = 5"})
+    client.post(path, json={"text": "x = 7"})
+    with client.stream("POST", path, json={"text": "x = 9"}, headers={"Accept": "text/event-stream"}) as r:
+        raw = "".join(r.iter_text())
+    steps = [json.loads(block.split("data: ", 1)[1]) for block in raw.split("\n\n") if block.startswith("event: step")]
+    (check,) = [s["data"] for s in steps if s["stage"] == "prerequisite_check"]
+    assert (check["course"], check["trigger"], check["level"], check["repeat_limit"]) == ("ncert", "wrong_answers", 1, 2)
+    assert check["decision"] == "step_back" and check["target"] == "2.1 Fractions"
+    assert [(p["heading"], p["score"], p["threshold"], p["standing"]) for p in check["prerequisites"]] == [
+        ("2.1 Fractions", None, 0.7, "untried"), ("1.2 Integers", 0.8, 0.7, "known")]
+    assert check["topic"]["heading"] == "2.3 Percentages" and check["topic"]["threshold"] == 0.7
+    assert "not been tried yet" in check["reason"]

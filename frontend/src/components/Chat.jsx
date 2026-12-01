@@ -16,6 +16,7 @@ const STAGE_KIND = {
   lesson: ['understand', 'Understanding'], retrieval: ['understand', 'Retrieval'],
   grading: ['learner', 'Assessment'], diagnosis: ['learner', 'Assessment'],
   learner_model: ['learner', 'Learner model'], controller: ['learner', 'Controller'],
+  prerequisite_check: ['learner', 'Controller'],
   generation: ['model', 'Model'], reply: ['model', 'Reply'],
 };
 

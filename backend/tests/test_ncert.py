@@ -27,16 +27,26 @@ def _start(client, **scope):
 
 def test_hosted_hint_leaves_the_student_a_question(monkeypatch):
     monkeypatch.setattr(socratic, "_hosted", lambda *args: "Think about charge flowing through a wire.")
-    reply, mode = socratic.grounded("Give me a hint.", "Electric current", _passage(), mode="hint")
+    reply, mode, _ = socratic.grounded("Give me a hint.", "Electric current", _passage(), mode="hint")
     assert mode == "hosted" and reply.startswith("Think about charge") and reply.endswith("?")
-    followup, mode = socratic.grounded("What do you mean?", "Electric current", _passage(), mode="hint",
-                                       previous_reply=reply)
+    followup, mode, why = socratic.grounded("What do you mean?", "Electric current", _passage(), mode="hint",
+                                            previous_reply=reply)
     assert mode == "extractive" and followup != reply
+    assert why == "a sentence from the textbook passage was used because the model's draft repeated the previous reply"
+
+
+def test_extractive_reply_says_why_the_model_was_not_used(monkeypatch):
+    monkeypatch.delenv("NCERT_MODEL_URL", raising=False)
+    _, mode, why = socratic.grounded("Give me a hint.", "Electric current", _passage(), mode="hint")
+    assert mode == "extractive" and why.endswith("because the model is not configured")
+    monkeypatch.setattr(socratic, "_hosted", lambda *args: "Read the textbook chapter on current.")
+    _, mode, why = socratic.grounded("Give me a hint.", "Electric current", _passage(), mode="hint")
+    assert mode == "extractive" and why.endswith("because the model's draft told the student to look it up in the book")
 
 
 def test_hosted_explanation_is_not_given_a_tacked_on_question(monkeypatch):
     monkeypatch.setattr(socratic, "_hosted", lambda *args: "Think about charge flowing through a wire.")
-    reply, mode = socratic.grounded("Explain that.", "Electric current", _passage())
+    reply, mode, _ = socratic.grounded("Explain that.", "Electric current", _passage())
     assert mode == "hosted" and reply == "Think about charge flowing through a wire."
 
 

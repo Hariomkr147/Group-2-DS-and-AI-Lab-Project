@@ -167,6 +167,7 @@ class TraceStep(BaseModel):
     stage: str
     title: str
     detail: str = ""
+    data: dict | None = None   # structured detail, e.g. the scores behind a prerequisite_check decision
 
 
 class Turn(BaseModel):
@@ -201,6 +202,8 @@ class ConceptProgress(BaseModel):
     attempts: int
     correct: int
     readiness: float
+    mastery_threshold: float = 0.7          # readiness that counts as mastered for this concept
+    mastered: bool = False
 
 
 class Progress(BaseModel):
@@ -209,14 +212,40 @@ class Progress(BaseModel):
     concepts: list[ConceptProgress]
 
 
-class SkillLevel(BaseModel):
-    """Skill in one NCERT class and subject, 1 to 10. level and source are None until a graded answer exists."""
-    grade: int
-    subject: str
-    level: int | None = Field(default=None, ge=1, le=10)
-    source: Literal["akt", "accuracy", "mixed"] | None = None
+
+class ChapterMastery(BaseModel):
+    """Mastery on one NCERT chapter against its mastery threshold: AKT on the answers linked to a concept with a
+    skill, smoothed accuracy on the rest, weighted by their answers (services/learner_model.chapter_score)."""
+    concept_id: str                          # the chapter id answers are recorded on, e.g. 7-maths-gegp1-8
+    book_code: str
+    chapter: int
+    title: str
+    mastery: float
+    mastery_threshold: float
+    mastered: bool
+    source: Literal["akt", "accuracy", "mixed"]
     answers: int
     correct: int
+
+
+class SubjectMastery(BaseModel):
+    """Mastery in one class and subject: its chapters' mastery weighted by their answers."""
+    grade: int
+    subject: str
+    mastery: float
+    mastery_threshold: float
+    mastered: bool
+    source: Literal["akt", "accuracy", "mixed"]
+    answers: int
+    correct: int
+    chapters: list[ChapterMastery]
+
+
+class MasteryOverview(BaseModel):
+    """Every class and subject the learner has checked answers in (none until the tutor checks one)."""
+    learner_id: str
+    course_id: str
+    subjects: list[SubjectMastery]
 
 
 class SavedTopic(BaseModel):
@@ -247,6 +276,7 @@ class LearnerConcept(BaseModel):
     prerequisites: list[str] = []
     status: Literal["mastered", "learning", "struggling", "ready", "unseen"]
     readiness: float | None = None          # None: no evidence yet
+    mastery_threshold: float = 0.7          # readiness that counts as mastered for this concept
     source: Literal["akt", "accuracy"] | None = None
     attempts: int = 0
     correct: int = 0

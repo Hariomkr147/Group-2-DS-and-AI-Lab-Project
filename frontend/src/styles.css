@@ -241,9 +241,16 @@ progress { width: 100%; accent-color: var(--accent); }
 .fraction-model span, .percent-model span { background: var(--sheet); }
 .fraction-model span { height: 1.45rem; }
 .percent-model { max-width: 12rem; }
-.skill-bar { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; margin: .4rem 0 .6rem; }
-.skill-bar span { height: .7rem; border-radius: 2px; background: var(--field); }
-.skill-bar span[data-filled="true"] { background: var(--accent); }
+.mastery-list { list-style: none; margin: .2rem 0 .6rem; padding: 0; }
+.mastery-list > li + li { border-top: 1px solid var(--line); }
+.mastery-list summary { display: flex; justify-content: space-between; gap: .5rem; padding-block: .35rem; cursor: pointer; }
+.mastery-list summary > span:last-child { flex-shrink: 0; }
+.mastery-list .readiness li > span:first-child { overflow-wrap: anywhere; }
+.mastery-list .readiness li > span:last-child { flex-shrink: 0; }
+.mastered { color: var(--accent); font-weight: 600; }
+.mastery-meter { position: relative; height: .7rem; margin: .2rem 0 .45rem; border-radius: 2px; background: var(--wash); }
+.mastery-meter i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--accent); }
+.mastery-meter b { position: absolute; top: -.2rem; bottom: -.2rem; width: 2px; margin-left: -1px; background: var(--ink); }
 .percent-model span { aspect-ratio: 1; }
 :is(.fraction-model, .percent-model) span[data-filled="true"] { background: var(--accent); }
 .number-model { display: flex; justify-content: space-between; position: relative; margin: 1rem .5rem 0; border-top: 2px solid var(--field); }

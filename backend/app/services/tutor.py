@@ -8,10 +8,10 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db import LearnerStateRow, SessionLocal, SessionRow, TurnRow
+from ..db import AnswerPredictionRow, LearnerStateRow, SessionLocal, SessionRow, TurnRow
 from ..schemas import Action, Concept, InputLabel, Question, Resource, TutorReply
-from . import (controller, conversation, course_store, guardrails, learner_model, memory, misconception, ncert,
-               ncert_path, retrieval, socratic, step_finder, trace)
+from . import (controller, conversation, course_store, guardrails, learner_model, mastery_policy, memory,
+               misconception, ncert, ncert_path, retrieval, socratic, step_finder, trace)
 
 log = logging.getLogger(__name__)
 
@@ -448,6 +448,16 @@ def _converse_ncert(db: Session, session: SessionRow, text: str, turn: str | Non
 PENDING_JUDGEMENTS = "pending_judgements"   # db.info key: NCERT attempts to judge once the turn is committed
 
 
+def _predict(db: Session, item: dict, links: list[str]) -> dict | None:
+    """The learner model's prediction for this answer (predicted vs actual log). A failure is logged and skipped:
+    it must never stop the answer being recorded."""
+    try:
+        return learner_model.predict_answer(db, item["learner_id"], item["course_id"], item["concept_id"], links)
+    except Exception as error:
+        log.warning("Answer prediction not logged (%s): %s", type(error).__name__, error)
+        return None
+
+
 def judge_and_record(items: list[dict]) -> None:
     """Background task: ask the model whether the tutor's reply marked each attempt right or wrong and record
     the answer for the learner model (AKT), on the chapter and on each graph concept of the topic. A reply it
@@ -466,8 +476,12 @@ def judge_and_record(items: list[dict]) -> None:
             key = tuple(sorted(topic.items())) if topic else ()
             if topic and key not in concepts:
                 concepts[key] = ncert.topic_concepts(topic)
+            predicted = _predict(db, item, concepts.get(key, []))   # before recording: from earlier answers only
             answer_id = learner_model.record(db, item["learner_id"], item["course_id"], item["session_id"],
                                              item["concept_id"], verdict, concepts.get(key, []))
+            if predicted:
+                db.add(AnswerPredictionRow(answer_id=answer_id, learner_id=item["learner_id"], correct=verdict,
+                                           **predicted))
             memory.link_answer(db, answer_id, item["session_id"], item["student"])
             if verdict:
                 memory.resolve(db, item["learner_id"], item["course_id"], (topic or {}).get("heading"))
@@ -531,11 +545,11 @@ def _ncert_reply(db: Session, session: SessionRow, text: str, passage: dict, con
         trace.emit("generation", f"Writing the reply ({socratic.GROUNDED_MODEL})",
                    f"{_MODE_WORDS.get(mode, mode)}, grounded in “{ncert.topic_title(passage['heading'])}”")
         arithmetic = _PLAIN_CALCULATION.fullmatch(problem)
-        reply, generation = socratic.grounded(
+        reply, generation, why = socratic.grounded(
             text, model_context, passage, mode=mode, problem=problem, calculation=arithmetic[1] if arithmetic else "",
             previous_reply=state.get("last_reply", "") if followup else "",
         )
-        trace.emit("generation", "Reply ready", _GENERATION_WORDS.get(generation, generation or ""))
+        trace.emit("generation", "Reply ready", why or _GENERATION_WORDS.get(generation, generation or ""))
     # Any turn on an open topic may hold an attempt (the router can read "a+b=45" as a new exercise): the judge,
     # run after the reply is sent, decides from the tutor's reply and says "none" when nothing was answered.
     if followup or mode == "review":
@@ -627,29 +641,76 @@ def _return_hint(depth: int) -> str:
     return "Say “back to the main topic” when you are ready."
 
 
-def _readiness_on(db: Session, session: SessionRow, option: dict) -> float:
-    """Readiness on a prerequisite topic: on its graph concept when the graph named one and the learner has answers
-    on it (or an AKT estimate), else on its chapter."""
+def _readiness_on(db: Session, session: SessionRow, option: dict) -> float | None:
+    """Readiness on a prerequisite topic: on its graph concept when the graph named one and the learner has answered
+    it, else on its chapter (AKT and accuracy mixed) when the learner has answered there. None when the learner has
+    answered neither: an untried topic, as in the pack controller, is neither weak nor known."""
     if option.get("concept_id"):
         p = learner_model.concept_readiness(db, session.learner_id, session.course_id, option["concept_id"])
         if p is not None:
             return p
-    return learner_model.readiness(db, session.learner_id, session.course_id, ncert.concept_id(option))
+    chapter = ncert.concept_id(option)
+    if not learner_model.stats(db, session.learner_id, session.course_id, chapter)[0]:
+        return None
+    return learner_model.readiness(db, session.learner_id, session.course_id, chapter)
 
 
-def _weakest_first(db: Session, session: SessionRow, options: list[dict]) -> list[tuple[float, dict]]:
-    """Prerequisite topics with this learner's readiness on each (from all their sessions), weakest first. Ties keep
-    the order they came in (strongest graph edge first)."""
-    scored = [(_readiness_on(db, session, o), i, o) for i, o in enumerate(options)]
-    return [(p, o) for p, _, o in sorted(scored, key=lambda s: (s[0], s[1]))]
+GAP, UNTRIED, KNOWN = 0, 1, 2       # how a prerequisite topic stands for this learner, in the order they are taught
+
+
+def _weakest_first(db: Session, session: SessionRow,
+                   options: list[dict]) -> list[tuple[int, float | None, float, dict]]:
+    """Prerequisite topics as (standing, readiness, threshold, topic), in the order to teach them (all the learner's
+    sessions count): answered and below the topic's mastery threshold, weakest first; then untried, to check them;
+    then known. Ties keep the order they came in (strongest graph edge first)."""
+    scored = []
+    for i, option in enumerate(options):
+        p = _readiness_on(db, session, option)
+        known = mastery_policy.threshold(db, option.get("concept_id") or ncert.concept_id(option))
+        standing = UNTRIED if p is None else GAP if p < known else KNOWN
+        scored.append((standing, -1.0 if p is None else p, i, p, known, option))
+    return [(standing, p, known, o) for standing, _, _, p, known, o in sorted(scored, key=lambda s: s[:3])]
+
+
+_STANDING = {GAP: "gap", UNTRIED: "untried", KNOWN: "known"}
+
+
+def _topic_scores(db: Session, session: SessionRow, topic: dict, standing: int | None = None,
+                  p: float | None = None, threshold: float | None = None) -> dict:
+    """One topic's score, threshold and standing for a prerequisite_check event."""
+    key = topic.get("concept_id") or ncert.concept_id(topic)
+    if standing is None:                                       # the current topic: score it here
+        p = _readiness_on(db, session, topic)
+        threshold = mastery_policy.threshold(db, key)
+        standing = UNTRIED if p is None else GAP if p < threshold else KNOWN
+    return {"heading": topic["heading"], "concept_id": topic.get("concept_id"), "chapter_id": ncert.concept_id(topic),
+            "score": None if p is None else round(p, 3), "threshold": threshold, "standing": _STANDING[standing]}
+
+
+def _check_event(db: Session, session: SessionRow, topic: dict, ranked: list, trigger: str, deepest: bool,
+                 level: int, target: dict | None, reason: str) -> None:
+    """Report one step-back decision with the scores and thresholds behind it."""
+    name = ncert.topic_title(target["heading"]) if target else ncert.topic_title(topic["heading"])
+    trace.emit("prerequisite_check", "Prerequisite check",
+               f"{'step back to' if target else 'stay on'} {name}: {reason}",
+               data={"course": "ncert", "trigger": trigger, "deepest": deepest, "level": level,
+                     "topic": _topic_scores(db, session, topic),
+                     "prerequisites": [_topic_scores(db, session, o, s, p, t) for s, p, t, o in ranked],
+                     "repeat_limit": ncert_path.WRONG_LIMIT if trigger == "wrong_answers" else ncert_path.STUCK_LIMIT
+                     if trigger == "stuck" else None,
+                     "decision": "step_back" if target else "stay",
+                     "target": target["heading"] if target else None, "reason": reason})
 
 
 def _step_back(db: Session, session: SessionRow, text: str, state: dict, intro: str,
-               deepest: bool = False, from_answers: bool = False) -> TutorReply | None:
+               deepest: bool = False, from_answers: bool = False, trigger: str = "asked") -> TutorReply | None:
     """Teach the prerequisite of the current topic the learner is weakest on and remember where to return to. With
     `deepest`, step back again and again to the most basic topic; every topic passed on the way goes on the stack,
     so climbing back revisits them in order (foundations first). With `from_answers` (wrong answers asked for it),
-    no step is taken when the learner already knows every prerequisite."""
+    no step is taken when the learner already knows every prerequisite; an untried one is stepped back to, to check
+    it. Without it (the learner asked, or is stuck after help), even a known prerequisite may be taught.
+    `trigger` (asked, stuck, wrong_answers) and the scores behind each level go in a prerequisite_check event."""
+    trigger = "wrong_answers" if from_answers else trigger
     stack = list(session.stack or [])
     here = _topic_passage(state)
     if here is None:
@@ -658,15 +719,22 @@ def _step_back(db: Session, session: SessionRow, text: str, state: dict, intro: 
     while True:
         ranked = _weakest_first(db, session, _prerequisites_of(stack + path, here))
         if not ranked:
+            if not path:
+                _check_event(db, session, here, ranked, trigger, deepest, 1, None, "no earlier topic found")
             break
-        weakest, option = ranked[0]
-        if from_answers and weakest >= controller.WEAK:
+        standing, weakest, known, option = ranked[0]
+        if from_answers and standing == KNOWN:
             log.info("NCERT step back skipped: every prerequisite of %s is known (weakest %.2f)",
                      here["passage_id"], weakest)
-            trace.emit("controller", "Teaching controller", "earlier topics are already known: staying on this one")
+            _check_event(db, session, here, ranked, trigger, deepest, len(path) + 1, None,
+                         f"every earlier topic is known (weakest {weakest:.2f} >= {known}): the gap is in this topic")
             break
-        trace.emit("controller", "Teaching controller",
-                   f"weakest earlier topic: {ncert.topic_title(option['heading'])} (readiness {weakest:.2f})")
+        title = ncert.topic_title(option["heading"])
+        reason = (f"{title} has not been tried yet: checking it" if standing == UNTRIED
+                  else f"{title} is the weakest earlier topic ({weakest:.2f} < {known})" if standing == GAP
+                  else f"{'still stuck after help' if trigger == 'stuck' else 'you asked to go back'}; {title} is "
+                       f"the weakest earlier topic, though known ({weakest:.2f} >= {known})")
+        _check_event(db, session, here, ranked, trigger, deepest, len(path) + 1, option, reason)
         path.append(ncert_path.entry(here, ncert.chapter_of(here).model_dump()))
         came_from, here, link = here, option, option
         if not deepest:
@@ -933,7 +1001,8 @@ def _handle_ncert(db: Session, session: SessionRow, text: str, new_topic: bool,
             state = {**state, "answer_mark": learner_model.last_answer_id(db, session.id)}   # wait for new answers
             session.pending = state
     if helping and stuck >= ncert_path.STUCK_LIMIT:           # still lost after help: the gap is probably earlier
-        stepped = _step_back(db, session, text, state, "That's okay, this may need an earlier idea first.")
+        stepped = _step_back(db, session, text, state, "That's okay, this may need an earlier idea first.",
+                             trigger="stuck")
         if stepped:
             return stepped
     if followup and (refers_back or review):
@@ -1247,6 +1316,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
         return _respond(db, session, text, reply)
 
     found, finding, wrong_without_working = None, None, False
+    rule_error = None              # a misconception the detector's rules confirmed: evidence for stepping back
     seen =list((session.pending or {}).get("seen", []))  # question ids asked so far, kept inside `pending`
     if switch or (asked is None and scope != "unsupported" and intent != "other"):
         concept_id = (course_store.get_concept(db, session.course_id, selected_concept).id
@@ -1286,7 +1356,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
             found = finding.error                  # the model's one-sentence suggestion, unconfirmed
             found_by = step_finder.model()
         elif not correct:
-            found = misconception.detect(asked.text, attempt, asked.answer, session.learner_id)   # rules, search
+            found = rule_error = misconception.detect(asked.text, attempt, asked.answer, session.learner_id)   # rules, search
             if not found:
                 found = socratic.diagnose_misconception(asked.text, attempt, asked.answer)        # then the model
                 found_by = socratic.misconception_model() if found else ""
@@ -1297,8 +1367,10 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
         learner_model.record(db, session.learner_id, session.course_id, session.id,
                              session.current_concept, correct)
         trace.emit("learner_model", "Learner model (AKT)", "recorded this attempt and updated your mastery estimate")
-        decision = controller.decide(db, session, correct)
-        trace.emit("controller", "Teaching controller", f"next move: {_ACTION_WORDS.get(decision.action, decision.action.value)}")
+        decision = controller.decide(db, session, correct, rule_error)
+        why = f" ({decision.reason})" if decision.reason else ""
+        trace.emit("controller", "Teaching controller",
+                   f"next move: {_ACTION_WORDS.get(decision.action, decision.action.value)}{why}")
         action = decision.action
         session.current_concept = decision.concept_id
 

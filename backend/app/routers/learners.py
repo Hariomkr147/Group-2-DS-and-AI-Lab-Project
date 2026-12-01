@@ -4,20 +4,24 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..db import SessionRow, get_db
-from ..schemas import AnswerIn, ConceptProgress, LearnerGraph, LearnerState, Progress, SavedTopic, SkillLevel
+from ..schemas import AnswerIn, ConceptProgress, LearnerGraph, LearnerState, MasteryOverview, Progress, SavedTopic
 from ..security import current_user
-from ..services import course_store, learner_graph, learner_model, ncert, tutor
+from ..services import course_store, learner_graph, learner_model, mastery_overview, mastery_policy, ncert, tutor
 
 router = APIRouter(prefix="/learners", tags=["learners"])
 
 
 def _progress(db: Session, learner_id: str, course_id: str) -> Progress:
     rows = []
-    for c in course_store.get_pack(db, course_id).concepts:
+    concepts = course_store.get_pack(db, course_id).concepts
+    policy = mastery_policy.policies(db, [c.id for c in concepts])
+    for c in concepts:
         attempts, correct = learner_model.stats(db, learner_id, course_id, c.id)
+        p = learner_model.readiness(db, learner_id, course_id, c.id)
+        limit = policy[c.id].threshold
         rows.append(ConceptProgress(
             concept_id=c.id, name=c.name, level=c.level, attempts=attempts, correct=correct,
-            readiness=round(learner_model.readiness(db, learner_id, course_id, c.id), 3)))
+            readiness=round(p, 3), mastery_threshold=limit, mastered=bool(attempts) and p >= limit))
     return Progress(learner_id=learner_id, course_id=course_id, concepts=rows)
 
 
@@ -38,11 +42,13 @@ def get_progress(learner_id: str, course_id: str, db: Session = Depends(get_db))
     return _progress(db, learner_id, course_id)
 
 
-@router.get("/{learner_id}/skill", response_model=SkillLevel)
-def get_skill(learner_id: str, grade: int = Query(ge=6, le=10), subject: Literal["maths", "science"] = Query(),
-              db: Session = Depends(get_db)):
-    """NCERT skill level for one class and subject, from the answers the tutor judged in textbook chat."""
-    return learner_model.skill_level(db, learner_id, ncert.COURSE_ID, grade, subject)
+@router.get("/{learner_id}/mastery", response_model=MasteryOverview)
+def get_mastery(learner_id: str, db: Session = Depends(get_db), user: str = Depends(current_user)):
+    """NCERT mastery per class and subject, and per chapter inside it, from the answers the tutor checked in
+    textbook chat. Only the signed-in learner can read their own."""
+    if learner_id != user:
+        raise HTTPException(403, "You can only read your own mastery.")
+    return mastery_overview.overview(db, learner_id)
 
 
 @router.get("/{learner_id}/graph", response_model=LearnerGraph)

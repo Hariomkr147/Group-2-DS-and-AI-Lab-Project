@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..schemas import ChapterTopics, ConceptPublic, CourseGraph, CoursePack, CourseSummary, LearningGraph
-from ..services import course_store, ncert, ncert_graph
+from ..services import akt, course_store, ncert, ncert_graph
 
 router = APIRouter(prefix="/courses", tags=["courses"])
 
@@ -28,6 +28,13 @@ def get_ncert_graph(grade: int | None = Query(None, ge=6, le=10),
     """The NCERT prerequisite graph (approved edges of the latest learning-graph run). With filters: the concepts
     quoted in that class, subject, book or chapter, plus their direct prerequisites from anywhere."""
     return ncert_graph.learning_graph({"grade": grade, "subject": subject, "book_code": book_code, "chapter": chapter})
+
+
+@router.post("/ncert/skill-map/reload")
+def reload_skill_map():
+    """Re-read the concept -> AKT skill map from the database (after a review or scripts/load_skill_mapping.py).
+    concepts is None when AKT is off (KT_MODEL is not akt) or cannot load."""
+    return {"concepts": akt.reload_map()}
 
 
 @router.post("", response_model=CourseSummary, status_code=201)

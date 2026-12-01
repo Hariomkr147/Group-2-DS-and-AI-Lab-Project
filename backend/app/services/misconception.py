@@ -308,6 +308,32 @@ def detect(question: str, learner_answer: str, correct_answer: str, learner_id: 
     return d.name if d else None
 
 
+# Which concept an error shows a gap in, for the controller's step-back decision. Only the rule names above are
+# mapped: code confirmed them by rebuilding the learner's answer. The model's free-text suggestions are not used.
+# Search names ("subtracts_instead_of_dividing") point at the operation the learner should have used; the
+# fraction patterns that share that form ("multiplies_instead_of_dividing") are read the same way.
+_PATTERN_GAPS = {
+    "adds_tops_and_bottoms": "fractions", "multiplies_by_the_denominator": "fractions",
+    "divides_by_the_numerator": "fractions", "forgets_the_reciprocal": "fractions",
+    "compares_numerators_only": "fractions",
+    "divides_by_the_percent": "percentages", "forgets_to_divide_by_100": "percentages",
+    "percent_decimal_shift": "percentages", "adds_the_percent": "percentages",
+    "forgets_to_convert_percent": "percentages", "shifts_decimal_too_far": "percentages",
+}
+_OPERATION_GAPS = {"adding": "addition", "subtracting": "subtraction", "multiplying": "multiplication",
+                   "dividing": "division"}
+
+
+def gap_concept(name: str | None) -> str | None:
+    """The concept a diagnosed error is a gap in ("subtracts_instead_of_dividing" -> "division"), or None."""
+    if not name:
+        return None
+    if name in _PATTERN_GAPS:
+        return _PATTERN_GAPS[name]
+    m = re.fullmatch(r"(?:adds|subtracts|multiplies|divides)_instead_of_(\w+)", name)
+    return _OPERATION_GAPS.get(m[1]) if m else None
+
+
 def reset_history(learner_id: str | None = None) -> None:
     if learner_id:
         _seen.pop(learner_id, None)

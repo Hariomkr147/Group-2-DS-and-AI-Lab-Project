@@ -21,7 +21,7 @@ from .db import Base, CourseRow, SessionLocal, engine
 from .routers import auth, courses, learners, llm, practice, search, sessions
 from .sample_pack import SAMPLE_PACK
 from .security import check_config, current_user
-from .services import course_store, ncert
+from .services import course_store, mastery_policy, ncert
 
 # Root stays at WARNING so libraries (httpx, transformers) stay quiet; app.* loggers print INFO.
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
@@ -44,6 +44,7 @@ async def lifespan(app: FastAPI):
         if ncert.configured() and db.get(CourseRow, ncert.COURSE_ID) is None:
             db.add(CourseRow(id=ncert.COURSE_ID, title=ncert.COURSE_TITLE, subject="maths and science"))
             db.commit()
+        mastery_policy.seed(db)   # default per-concept thresholds; rows edited in the database are kept
     yield
 
 

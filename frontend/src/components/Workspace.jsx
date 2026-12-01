@@ -164,12 +164,10 @@ function Lesson({ user, course, selection, onOpen }) {
   }, [startupRetry]);
 
   useEffect(() => {
-    if (isTextbook && !(selection.grade && selection.subject)) return;
+    if (isTextbook) return;          // textbook lessons show mastery by subject instead (loaded below)
     const controller = new AbortController();
     setProgressError('');
-    const path = isTextbook
-      ? `/learners/${encodeURIComponent(user)}/skill?grade=${selection.grade}&subject=${selection.subject}`
-      : `/learners/${encodeURIComponent(user)}/progress?course_id=${encodeURIComponent(course.id)}`;
+    const path = `/learners/${encodeURIComponent(user)}/progress?course_id=${encodeURIComponent(course.id)}`;
     api(path, undefined, controller.signal)
       .then(setProgress).catch((error) => { if (!controller.signal.aborted) setProgressError(error.message); });
     return () => controller.abort();
@@ -181,13 +179,19 @@ function Lesson({ user, course, selection, onOpen }) {
   // Where the learner is across chats: the last open topic and the detour above it.
   const [learnerState, setLearnerState] = useState(null);
   const [learnerStateError, setLearnerStateError] = useState('');
+  // Mastery in every class and subject the learner has checked answers in, with each chapter.
+  const [mastery, setMastery] = useState(null);
+  const [masteryError, setMasteryError] = useState('');
   useEffect(() => {
     if (!isTextbook) return;
     const controller = new AbortController();
     const learner = `/learners/${encodeURIComponent(user)}`;
     setLearnerStateError('');
+    setMasteryError('');
     api(`${learner}/state`, undefined, controller.signal)
       .then(setLearnerState).catch((error) => { if (!controller.signal.aborted) setLearnerStateError(error.message); });
+    api(`${learner}/mastery`, undefined, controller.signal)
+      .then(setMastery).catch((error) => { if (!controller.signal.aborted) setMasteryError(error.message); });
     if (selection.grade && selection.subject) {
       setStudyError('');
       api(`${learner}/graph?grade=${selection.grade}&subject=${selection.subject}`, undefined, controller.signal)
@@ -254,7 +258,7 @@ function Lesson({ user, course, selection, onOpen }) {
       <section className="study">
         <nav className="view-switch" aria-label="Study mode">
           <button type="button" aria-pressed={mode === 'chat'} onClick={() => setMode('chat')}>Tutor</button>
-          {isTextbook && <span className="mode-note muted">Answers you send update your skill level</span>}
+          {isTextbook && <span className="mode-note muted">Answers you send update your mastery</span>}
           {!isTextbook && <><button type="button" aria-pressed={mode === 'practice'} disabled={!session} onClick={() => setMode('practice')}>Practice</button>
             <button type="button" aria-pressed={mode === 'diagnostic'} disabled={!session} onClick={() => setMode('diagnostic')}>Diagnostic</button></>}
           <PreviousChats current={session?.session_id} onCurrent={() => setMode('chat')} onResume={resume}
@@ -274,6 +278,7 @@ function Lesson({ user, course, selection, onOpen }) {
       </section>
       <SidePanel selection={selection} isTextbook={isTextbook} progress={progress} progressError={progressError} onRetry={refreshProgress}
         studyGraph={studyGraph} studyError={studyError} learnerState={learnerState} learnerStateError={learnerStateError}
+        mastery={mastery} masteryError={masteryError}
         sessionId={session?.session_id} pickDisabled={!session || Boolean(pending) || sending}
         onOpenConcept={(concept) => { setMode('chat'); startTurn(`Help me understand ${concept.name}.`.slice(0, 2000), { new_topic: true, graph_concept: concept.id }); }}
         onOpenTopic={(topic) => { setMode('chat'); startTurn(`Help me understand ${topic.heading}.`.slice(0, 2000), { new_topic: true, topic_heading: topic.heading, topic_chapter: topic.chapter }); }}

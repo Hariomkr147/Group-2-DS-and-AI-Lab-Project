@@ -97,3 +97,12 @@ def test_non_numeric_answer_keeps_the_unchecked_suggestion(model):
 def test_unusable_model_reply_gives_nothing(model, answer):
     model(answer)
     assert socratic.diagnose_misconception("How do plants get their food?", "from the soil", "photosynthesis") is None
+
+
+def test_gap_concept_names_where_the_error_is():
+    assert m.gap_concept("subtracts_instead_of_dividing") == "division"
+    assert m.gap_concept("multiplies_instead_of_dividing") == "division"
+    assert m.gap_concept("adds_tops_and_bottoms") == "fractions"
+    assert m.gap_concept("divides_by_the_percent") == "percentages"
+    assert m.gap_concept("uses_a_wrong_expression") is None
+    assert m.gap_concept(None) is None

@@ -42,8 +42,8 @@ def stats(db: Session, learner_id: str, course_id: str, concept_id: str) -> tupl
 def concept_mastery(db: Session, learner_id: str, course_id: str,
                     concept_ids: Iterable[str]) -> dict[str, tuple[float | None, str | None, int, int]]:
     """For many graph concepts at once: (readiness, "akt" or "accuracy", attempts, correct). Readiness and source
-    are None when there is no evidence (no answer on the concept and no AKT estimate). Same rules as
-    concept_readiness, with the answers read in two queries instead of a few per concept."""
+    are None until the learner has answered the concept itself; an AKT estimate drawn only from other skills does
+    not count. Same rules as concept_readiness, with the answers read in two queries instead of a few per concept."""
     right = func.coalesce(func.sum(case((AnswerRow.correct, 1), else_=0)), 0)
     mine = (AnswerRow.learner_id == learner_id, AnswerRow.course_id == course_id)
     counts: dict[str, list[int]] = {}
@@ -56,27 +56,28 @@ def concept_mastery(db: Session, learner_id: str, course_id: str,
         total = counts.setdefault(concept, [0, 0])
         total[0], total[1] = total[0] + int(n), total[1] + int(ok)
     tracer = akt.get_tracer()
-    answers = history(db, learner_id, course_id) if tracer else []
+    sequence = akt_sequence(tracer, answer_rows(db, learner_id, course_id)) if tracer else []
     out = {}
     for cid in concept_ids:
         attempts, correct = counts.get(cid, (0, 0))
-        p = tracer.predict(cid, answers) if tracer and tracer.skill_of(cid) is not None else None
+        if not attempts:                       # untried: no score, whatever AKT would infer from other skills
+            out[cid] = (None, None, 0, 0)
+            continue
+        p = tracer.predict(cid, sequence) if tracer and tracer.skill_of(cid) is not None else None
         if p is not None:
             out[cid] = (p, "akt", attempts, correct)
-        elif attempts:
-            out[cid] = ((correct + 1) / (attempts + 2), "accuracy", attempts, correct)
         else:
-            out[cid] = (None, None, 0, 0)
+            out[cid] = ((correct + 1) / (attempts + 2), "accuracy", attempts, correct)
     return out
 
 
 def concept_readiness(db: Session, learner_id: str, course_id: str, concept_id: str) -> float | None:
-    """Readiness on one learning-graph concept, or None when the learner has no evidence on it yet (no linked
-    answer and no AKT estimate), so the caller can fall back to the chapter."""
-    p, source = estimate(db, learner_id, course_id, concept_id)
-    if source == "akt" or stats(db, learner_id, course_id, concept_id)[0]:
-        return p
-    return None
+    """Readiness on one concept (a learning-graph concept or a pack concept), or None until the learner has answered
+    it (an answer recorded on it, or linked to it). An AKT estimate drawn only from other skills does not count, so
+    an untried prerequisite is never judged weak or strong; the caller can fall back to the chapter."""
+    if not stats(db, learner_id, course_id, concept_id)[0]:
+        return None
+    return estimate(db, learner_id, course_id, concept_id)[0]
 
 
 def history(db: Session, learner_id: str, course_id: str) -> list[tuple[str, bool]]:
@@ -85,6 +86,87 @@ def history(db: Session, learner_id: str, course_id: str) -> list[tuple[str, boo
                       .where(AnswerRow.learner_id == learner_id, AnswerRow.course_id == course_id)
                       .order_by(AnswerRow.id)).all()
     return [(c, bool(ok)) for c, ok in rows]
+
+
+Row = tuple[str, bool, tuple[str, ...]]     # (concept the answer is recorded on, correct, linked graph concepts)
+
+
+def answer_rows(db: Session, learner_id: str, course_id: str) -> list[Row]:
+    """All answers of this learner in this course, oldest first, each with the graph concepts it is linked to
+    (an NCERT answer is recorded on its chapter and linked to the concepts of the topic; links sorted by id)."""
+    found = db.execute(
+        select(AnswerRow.id, AnswerRow.concept_id, AnswerRow.correct, AnswerConceptRow.concept_id)
+        .outerjoin(AnswerConceptRow, AnswerConceptRow.answer_id == AnswerRow.id)
+        .where(AnswerRow.learner_id == learner_id, AnswerRow.course_id == course_id)
+        .order_by(AnswerRow.id, AnswerConceptRow.concept_id)).all()
+    rows: dict[int, tuple[str, bool, list[str]]] = {}
+    for answer_id, concept, ok, link in found:
+        row = rows.setdefault(answer_id, (concept, bool(ok), []))
+        if link is not None:
+            row[2].append(link)
+    return [(c, ok, tuple(links)) for c, ok, links in rows.values()]
+
+
+def _akt_unit(tracer, concept: str, links: tuple[str, ...]) -> str | None:
+    """What AKT reads one answer as: the first linked graph concept with a skill, else the concept the answer is
+    recorded on if it has one (a pack concept). None: AKT does not see this answer."""
+    for c in links:
+        if tracer.skill_of(c) is not None:
+            return c
+    return concept if tracer.skill_of(concept) is not None else None
+
+
+def akt_sequence(tracer, rows: list[Row]) -> list[tuple[str, bool]]:
+    """The learner's answers as AKT reads them, oldest first: each answer on its own concept's skill."""
+    return [(unit, ok) for c, ok, links in rows if (unit := _akt_unit(tracer, c, links)) is not None]
+
+
+def predict_answer(db: Session, learner_id: str, course_id: str, chapter_id: str,
+                   links: Iterable[str] = ()) -> dict:
+    """What the learner model predicts for the NEXT answer on a chapter, linked to `links`, from the answers recorded
+    so far; call it before recording that answer. Fields as db.AnswerPredictionRow (without the outcome)."""
+    tracer = akt.get_tracer()
+    rows = answer_rows(db, learner_id, course_id)
+    unit = next((c for c in sorted(links) if tracer and tracer.skill_of(c) is not None), None)
+    p_akt = tracer.predict(unit, akt_sequence(tracer, rows)) if unit else None
+    mine = [ok for c, ok, _ in rows if c == chapter_id]
+    p_chapter, source = chapter_score(tracer, rows, chapter_id) or (0.5, "accuracy")
+    return {"chapter_id": chapter_id, "akt_concept": unit, "akt_skill": tracer.skill_of(unit) if unit else None,
+            "p_akt": p_akt, "p_accuracy": (sum(mine) + 1) / (len(mine) + 2), "p_chapter": p_chapter,
+            "chapter_source": source, "model": akt.WEIGHTS_SHA256[:12] if tracer else None}
+
+
+def is_chapter(concept_id: str) -> bool:
+    """An NCERT chapter id as answers are recorded on it: grade-subject-book-chapter, e.g. 7-maths-gegp1-8."""
+    parts = concept_id.split("-")
+    return len(parts) == 4 and parts[0].isdigit() and parts[3].isdigit()
+
+
+def chapter_score(tracer, rows: list[Row], chapter_id: str) -> tuple[float, str] | None:
+    """(mastery, "akt", "accuracy" or "mixed") on one NCERT chapter, or None when it has no answers.
+
+    Each answer in the chapter counts toward one part: the AKT skill of the first concept it is linked to that has
+    one, or the accuracy part when none has. An AKT part scores AKT's chance of a right next answer on that concept;
+    the accuracy part scores smoothed accuracy on its own answers. The chapter is the parts' average weighted by
+    their answers, so one skill never stands for a whole chapter."""
+    parts: dict[str | None, list[int]] = {}
+    for c, ok, links in rows:
+        if c != chapter_id:
+            continue
+        key = next((x for x in links if tracer and tracer.skill_of(x) is not None), None)
+        n_right = parts.setdefault(key, [0, 0])
+        n_right[0], n_right[1] = n_right[0] + 1, n_right[1] + int(ok)
+    if not parts:
+        return None
+    sequence = akt_sequence(tracer, rows) if tracer and any(parts) else []
+    scored = []                                            # (answers, score, from AKT)
+    for key, (n, right) in parts.items():
+        p = tracer.predict(key, sequence) if key is not None else None
+        scored.append((n, (right + 1) / (n + 2) if p is None else p, p is not None))
+    total = sum(n for n, _, _ in scored)
+    kinds = {from_akt for _, _, from_akt in scored}
+    source = "mixed" if len(kinds) == 2 else "akt" if kinds == {True} else "accuracy"
+    return sum(n * p for n, p, _ in scored) / total, source
 
 
 def last_answer_id(db: Session, session_id: str) -> int:
@@ -113,26 +195,33 @@ def readiness(db: Session, learner_id: str, course_id: str, concept_id: str) -> 
 
 
 def estimate(db: Session, learner_id: str, course_id: str, concept_id: str,
-             answers: list[tuple[str, bool]] | None = None) -> tuple[float, str]:
-    """(chance of a correct next answer, "akt" or "accuracy").
+             rows: list[Row] | None = None) -> tuple[float, str]:
+    """(chance of a correct next answer, "akt", "accuracy" or "mixed").
 
-    Uses the trained AKT when KT_MODEL=akt and the concept has a mapped skill and the learner has
-    mapped history; otherwise smoothed accuracy. `answers` is the course history, when the caller has it."""
+    An NCERT chapter mixes AKT and accuracy over its answers (chapter_score). Any other concept uses the trained
+    AKT when KT_MODEL=akt, the concept has a mapped skill and the learner has mapped history; otherwise smoothed
+    accuracy (0.5 when unseen). `rows` is answer_rows() for this learner and course, when the caller has it."""
     tracer = akt.get_tracer()
+    if is_chapter(concept_id):
+        scored = chapter_score(tracer, answer_rows(db, learner_id, course_id) if rows is None else rows, concept_id)
+        p, source = scored or (0.5, "accuracy")
+        _log.info("readiness chapter=%s source=%s p=%.3f", concept_id, source, p)
+        return p, source
     if tracer is None:
         why = "KT_MODEL is not akt or AKT failed to load"
     elif tracer.skill_of(concept_id) is None:
-        why = "concept not in concept_skill_map.json"
+        why = "concept has no usable exact link in concept_skill_map"
     else:
-        p = tracer.predict(concept_id, history(db, learner_id, course_id) if answers is None else answers)
+        rows = answer_rows(db, learner_id, course_id) if rows is None else rows
+        p = tracer.predict(concept_id, akt_sequence(tracer, rows))
         if p is not None:
             _log.info("readiness concept=%s source=akt p=%.3f", concept_id, p)
             return p, "akt"
         why = "no mapped answer history yet"
-    if answers is None:
+    if rows is None:
         attempts, correct = stats(db, learner_id, course_id, concept_id)
     else:
-        mine = [ok for c, ok in answers if c == concept_id]
+        mine = [ok for c, ok, links in rows if c == concept_id or concept_id in links]
         attempts, correct = len(mine), sum(mine)
     p = (correct + 1) / (attempts + 2)  # unseen concept = 0.5
     _log.info("readiness concept=%s source=smoothed p=%.3f (%s)", concept_id, p, why)
@@ -142,17 +231,17 @@ def estimate(db: Session, learner_id: str, course_id: str, concept_id: str,
 def skill_level(db: Session, learner_id: str, course_id: str, grade: int, subject: str) -> dict:
     """Skill in one NCERT class and subject on a 1 to 10 scale: the readiness of each chapter the learner has
     answered in, weighted by its answers. level is None until there is a graded answer."""
-    answers = history(db, learner_id, course_id)
+    rows = answer_rows(db, learner_id, course_id)
     prefix = f"{grade}-{subject}-"
     counts: dict[str, int] = {}
-    for c, _ in answers:
+    for c, _, _ in rows:
         if c.startswith(prefix):
             counts[c] = counts.get(c, 0) + 1
     total = sum(counts.values())
-    correct = sum(ok for c, ok in answers if c.startswith(prefix))
+    correct = sum(ok for c, ok, _ in rows if c.startswith(prefix))
     if not total:
         return {"grade": grade, "subject": subject, "level": None, "source": None, "answers": 0, "correct": 0}
-    scored = {c: estimate(db, learner_id, course_id, c, answers) for c in counts}
+    scored = {c: estimate(db, learner_id, course_id, c, rows) for c in counts}
     p = sum(scored[c][0] * n for c, n in counts.items()) / total
     sources = {source for _, source in scored.values()}
     return {"grade": grade, "subject": subject, "level": max(1, min(10, round(1 + 9 * p))),

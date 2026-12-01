@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+from contextvars import ContextVar
 from typing import Literal
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -392,18 +393,31 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+# Why the last _hosted call returned None, read by grounded() for the trace. A ContextVar keeps concurrent requests
+# apart, and _hosted keeps returning str | None so tests can still replace it with a plain lambda.
+_HOSTED_FAILURE: ContextVar[str] = ContextVar("hosted_failure", default="")
+
+
+def _unavailable(reason: str) -> None:
+    _HOSTED_FAILURE.set(reason)
+    log.warning("Grounded model unavailable: %s", reason)
+    return None
+
+
 def _hosted(question: str, context: str, evidence: str, mode: TeachingMode) -> str | None:
     url = os.getenv("NCERT_MODEL_URL", "").rstrip("/")
     key = os.getenv("NCERT_MODEL_API_KEY", "")
     if not url or not key:
-        return None
+        return _unavailable("the model is not configured")
     try:
         target = urlsplit(url)
     except ValueError:
-        return None
+        return _unavailable("the model address is not a valid URL")
     if (target.scheme != "https" or not target.hostname or target.username or
-            target.password or target.query or target.fragment or not re.fullmatch(r"[!-~]{1,512}", key)):
-        return None
+            target.password or target.query or target.fragment):
+        return _unavailable("the model address is not a plain https URL")
+    if not re.fullmatch(r"[!-~]{1,512}", key):
+        return _unavailable("the model API key has characters a header cannot carry")
     headers = {"Content-Type": "application/json"}
     if os.getenv("NCERT_MODEL_AUTH_HEADER") == "X-API-Key":
         headers["X-API-Key"] = key
@@ -429,47 +443,82 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode) -> s
             ).encode())
             with logged(open_request)(request, timeout=20) as response:  # gradio_predict logs its own calls
                 result = json.loads(response.read(65536))
-        if (isinstance(result, dict) and result.get("task") == "socratic_response_generation"
-                and result.get("protocol_flags") == []
-                and result.get("output_limit_reached") is False and isinstance(result.get("text"), str)):
-            return result["text"].strip() or None
-    except (OSError, ValueError, RuntimeError):
-        pass
-    return None
+    except (OSError, ValueError, RuntimeError) as error:
+        if isinstance(error, TimeoutError) or "timed out" in str(error).lower():
+            return _unavailable("the model did not answer in time")
+        if isinstance(getattr(error, "code", None), int):          # urllib HTTPError
+            return _unavailable(f"the model server returned HTTP {error.code}")
+        if isinstance(error, ValueError):
+            return _unavailable("the model sent a reply that is not valid JSON")
+        return _unavailable(f"the model could not be reached ({type(error).__name__})")
+    if not isinstance(result, dict) or result.get("task") != "socratic_response_generation":
+        return _unavailable("the model sent a reply in an unexpected format")
+    flags = result.get("protocol_flags")
+    if flags != []:
+        named = ", ".join(map(str, flags)) if isinstance(flags, list) else "flags missing"
+        return _unavailable(f"the model flagged its own reply ({named})")
+    if result.get("output_limit_reached") is not False:
+        return _unavailable("the model's reply was cut off at the token limit")
+    text = result.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return _unavailable("the model sent an empty reply")
+    return text.strip()
+
+
+def _draft_problem(reply: str, *, mode: TeachingMode, problem: str, solution) -> str:
+    """Why a model draft (already checked for a leaked result) cannot be sent, or "" when it can."""
+    # A rephrased question alone doesn't give the student anything to work with.
+    if not re.search(r"[.!](?:\s|$)", reply.split("?", 1)[0]):
+        return "the model's draft only asked a question back, with nothing to work from"
+    if _LOOK_IT_UP.search(reply):
+        return "the model's draft told the student to look it up in the book"
+    if (problem or mode in ("guide", "review")) and _FINAL_RESULT.search(reply):
+        return "the model's draft stated the final answer"
+    if solution is not None and any(step_finder.arithmetic_value(value) == solution
+                                    for value in _NUMBER_IN_REPLY.findall(reply)):
+        return "the model's draft contained the result of the calculation"
+    return ""
 
 
 def grounded(question: str, context: str, passage: dict, *, mode: TeachingMode = "explain",
-             previous_reply: str = "", problem: str = "", calculation: str = "") -> tuple[str, str]:
+             previous_reply: str = "", problem: str = "", calculation: str = "") -> tuple[str, str, str]:
+    """The reply, who wrote it ("hosted" or "extractive"), and for an extractive reply, what was used and why."""
     evidence = ncert.passage_text(passage)
     solution = step_finder.arithmetic_value(calculation.replace("−", "-")) if calculation else None
+    _HOSTED_FAILURE.set("")
     reply = _hosted(question, context, evidence[:2400], mode)
     # Output guard for every mode: the exercise detector can miss a word problem, so check the reply itself.
     leaked = bool(reply) and guardrails.leaks_result(reply, problem or question)
-    if leaked:
-        log.warning("Grounded reply rejected (states a likely result of the student's problem)")
-    # A rephrased question alone doesn't give the student anything to work with.
-    if (reply and not leaked and re.search(r"[.!](?:\s|$)", reply.split("?", 1)[0])
-            and not _LOOK_IT_UP.search(reply)
-            and not ((problem or mode in ("guide", "review")) and _FINAL_RESULT.search(reply))
-            and not (solution is not None and any(step_finder.arithmetic_value(value) == solution
-                                                  for value in _NUMBER_IN_REPLY.findall(reply)))):
+    if not reply:
+        why = _HOSTED_FAILURE.get() or "the model returned no reply"
+    elif leaked:
+        why = "the model's draft stated a likely result of the student's problem"
+    else:
+        why = _draft_problem(reply, mode=mode, problem=problem, solution=solution)
+    if reply and not why:
         if "?" not in reply and mode != "explain":
             reply += " What would you try next?"
         if reply.casefold() != previous_reply.casefold():
-            return reply, "hosted"
+            return reply, "hosted", ""
+        why = "the model's draft repeated the previous reply"
+    if reply:
+        log.warning("Grounded reply rejected (%s)", why)
+    fixed = f"a fixed prompt was used because {why}"
+    quoted = f"a sentence from the textbook passage was used because {why}"
 
     # Quoting the nearest example during an exercise may expose its worked solution.
     if problem or leaked or mode in ("guide", "review"):
         if mode == "review":
-            return "Let's check your reasoning one step at a time. Which operation did you use first, and why?", "extractive"
+            return ("Let's check your reasoning one step at a time. Which operation did you use first, and why?",
+                    "extractive", fixed)
         operation = _BASIC_OPERATION.fullmatch(calculation) if solution is not None else None
         if operation:
             clue = _OPERATION_CLUE[operation[1].translate(_OPERATION_SYMBOLS)]
             if clue != previous_reply:
-                return clue, "extractive"
+                return clue, "extractive", fixed
         for prompt in _GUIDE_PROMPTS:                          # vary the prompt so a repeated "why?" gets a new nudge
             if prompt != previous_reply:
-                return prompt, "extractive"
+                return prompt, "extractive", fixed
 
     clues = [sentence for line in evidence.splitlines()
              if not line.lstrip().startswith(("#", "|"))
@@ -481,11 +530,11 @@ def grounded(question: str, context: str, passage: dict, *, mode: TeachingMode =
     fresh = [clue for clue in clues if clue not in previous_reply]
     if mode == "hint" and clues:
         clue = (fresh or clues)[0]
-        return f"Here's a clue: {clue}\n\nHow does that help with the part you're stuck on?", "extractive"
+        return f"Here's a clue: {clue}\n\nHow does that help with the part you're stuck on?", "extractive", quoted
     if clues:
         example = next((clue for clue in [*fresh, *clues] if clue != clues[0]), None)
         explanation = " ".join([clues[0], example]) if example else clues[0]
         check = ("Which part of that idea would you like to try with an example?" if explanation in previous_reply
                  else "Can you give an example that fits this idea?")
-        return f"{explanation}\n\n{check}", "extractive"
-    return f"Let's work through {title}. Which term or step would you like me to unpack first?", "extractive"
+        return f"{explanation}\n\n{check}", "extractive", quoted
+    return f"Let's work through {title}. Which term or step would you like me to unpack first?", "extractive", fixed

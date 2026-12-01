@@ -141,3 +141,30 @@ test('opens a scoped textbook lesson, searches sources, and renders maths in dar
   await expect(page.getByRole('combobox', { name: 'Chapter', exact: true })).toHaveValue('0');
   await expect(page.getByLabel('Tutor conversation').getByRole('link', { name: /Electric current.*Page 8/ }).last()).toBeVisible();
 });
+
+test('shows mastery per subject and chapter against each threshold', async ({ page }) => {
+  const chapter = (number, title, mastery, mastered, source = 'accuracy') => ({
+    concept_id: `10-science-jesc1-${number}`, book_code: 'jesc1', chapter: number, title, mastery,
+    mastery_threshold: 0.7, mastered, source, answers: 3, correct: 2 });
+  await page.route('**/learners/*/mastery', (route) => route.fulfill({ json: { learner_id: 'browser-tester', course_id: 'ncert', subjects: [
+    { grade: 7, subject: 'maths', mastery: 0.82, mastery_threshold: 0.7, mastered: true, source: 'akt', answers: 3, correct: 3,
+      chapters: [{ ...chapter(8, 'Working with Fractions', 0.82, true, 'akt'), concept_id: '7-maths-gegp1-8', book_code: 'gegp1' }] },
+    { grade: 10, subject: 'science', mastery: 0.55, mastery_threshold: 0.7, mastered: false, source: 'accuracy', answers: 6, correct: 4,
+      chapters: [chapter(11, 'Electricity', 0.6, false), chapter(12, 'Magnetic Effects', 0.5, false)] },
+  ] } }));
+  await signIn(page);
+  await page.getByRole('combobox', { name: 'Course', exact: true }).selectOption('ncert');
+  await page.getByRole('combobox', { name: 'Subject', exact: true }).selectOption('science');
+  await page.getByRole('combobox', { name: 'Chapter', exact: true }).selectOption({ label: 'Chapter 11 · Electricity' });
+  await page.getByRole('button', { name: 'Open lesson' }).click();
+  const panel = page.locator('.mastery-list');
+  const maths = panel.locator('li').filter({ hasText: 'Class 7 Maths' }).first();
+  const science = panel.locator('li').filter({ hasText: 'Class 10 Science' }).first();
+  await expect(maths.locator('summary')).toContainText('82% ✓ mastered');
+  await expect(science.locator('summary')).toContainText('55%');
+  await expect(science.locator('summary')).not.toContainText('mastered');
+  await expect(science.getByText('Ch 11 Electricity')).toBeVisible();          // the open lesson's subject is expanded
+  await expect(maths.getByText('Ch 8 Working with Fractions')).toBeHidden();   // others start collapsed
+  await expect(science.getByRole('img', { name: 'Class 10 Science: 55% mastery, 70% needed' })).toBeVisible();
+  await expect(science).toContainText('4 of 6 checked answers right · mastered at 70%');
+});

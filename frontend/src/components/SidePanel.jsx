@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { RichText, SourceLink, sourceTitle } from './RichText.jsx';
 
 export default function SidePanel({ selection, isTextbook, progress, progressError, onRetry, studyGraph, studyError,
-  learnerState, learnerStateError, sessionId, onOpenConcept, onOpenTopic, onResume, pickDisabled }) {
+  learnerState, learnerStateError, mastery, masteryError, sessionId, onOpenConcept, onOpenTopic, onResume, pickDisabled }) {
   const [toolsOpened, setToolsOpened] = useState(false);
   return (
     <aside className="reference" aria-label="Study references">
@@ -11,9 +11,9 @@ export default function SidePanel({ selection, isTextbook, progress, progressErr
         <summary>Your progress</summary>
         <Progress progress={progress} error={progressError} onRetry={onRetry} />
       </details>}
-      {isTextbook && selection.grade && selection.subject && <details open>
-        <summary>Your skill level</summary>
-        <Skill skill={progress} error={progressError} onRetry={onRetry} />
+      {isTextbook && <details open>
+        <summary>Mastery by subject</summary>
+        <Mastery mastery={mastery} error={masteryError} onRetry={onRetry} selection={selection} />
       </details>}
       {isTextbook && <details open>
         <summary>Where you left off</summary>
@@ -52,21 +52,44 @@ function Progress({ progress, error, onRetry }) {
   </div>;
 }
 
-const SOURCE = { akt: 'AKT knowledge tracing', accuracy: 'share of answers right', mixed: 'AKT and share of answers right' };
+const SOURCE = { akt: 'AKT knowledge tracing', accuracy: 'share of answers right', mixed: 'AKT where a topic has a trained skill, share of answers right elsewhere' };
 
-function Skill({ skill, error, onRetry }) {
-  if (error) return <div className="reference-content"><p className="error" role="alert">Skill level is temporarily unavailable.</p><button onClick={onRetry}>Retry skill level</button></div>;
-  if (!skill || skill.answers === undefined) return <p className="reference-content muted" role="status">Loading skill level…</p>;
-  const name = `Class ${skill.grade} ${skill.subject === 'maths' ? 'Maths' : 'Science'}`;
-  if (!skill.level) return <div className="reference-content"><p><strong>{name}</strong></p>
-    <p className="muted">Try an exercise and send your answer. Your level appears once the tutor checks one.</p></div>;
-  return <div className="reference-content skill">
-    <p>{name}</p>
-    <p><strong className="score">{skill.level}</strong><span className="muted"> / 10</span></p>
-    <div className="skill-bar" role="img" aria-label={`Skill level ${skill.level} out of 10`}>
-      {Array.from({ length: 10 }, (_, index) => <span key={index} data-filled={index < skill.level} />)}
-    </div>
-    <p className="muted">From {skill.answers} checked {skill.answers === 1 ? 'answer' : 'answers'} ({skill.correct} right), using {SOURCE[skill.source]}.</p>
+const percent = (value) => `${Math.round(value * 100)}%`;
+
+// A bar filled to the mastery, with a tick at the threshold it has to reach.
+function MasteryMeter({ value, threshold, label }) {
+  return <div className="mastery-meter" role="img"
+    aria-label={`${label}: ${percent(value)} mastery, ${percent(threshold)} needed`}>
+    <i style={{ width: percent(value) }} /><b style={{ left: percent(threshold) }} />
+  </div>;
+}
+
+function Mastery({ mastery, error, onRetry, selection }) {
+  if (error) return <div className="reference-content"><p className="error" role="alert">Mastery is temporarily unavailable.</p><button onClick={onRetry}>Retry mastery</button></div>;
+  if (!mastery) return <p className="reference-content muted" role="status">Loading mastery…</p>;
+  if (!mastery.subjects.length) return <p className="reference-content muted">Answer a textbook exercise. Your mastery in each subject appears once the tutor checks an answer.</p>;
+  return <div className="reference-content">
+    <ul className="mastery-list">{mastery.subjects.map((subject) => {
+      const name = `Class ${subject.grade} ${subject.subject === 'maths' ? 'Maths' : 'Science'}`;
+      const current = subject.grade === Number(selection.grade) && subject.subject === selection.subject;
+      return <li key={name}>
+        <details open={current}>
+          <summary>
+            <span>{name}</span>
+            <span><strong>{percent(subject.mastery)}</strong>{subject.mastered && <span className="mastered"> ✓ mastered</span>}</span>
+          </summary>
+          <MasteryMeter value={subject.mastery} threshold={subject.mastery_threshold} label={name} />
+          <p className="muted">{subject.correct} of {subject.answers} checked answers right · mastered at {percent(subject.mastery_threshold)}</p>
+          <ul className="readiness">{subject.chapters.map((chapter) => <li key={chapter.concept_id}>
+            <span>Ch {chapter.chapter} {chapter.title}</span>
+            <span title={`Mastered at ${percent(chapter.mastery_threshold)}, ${SOURCE[chapter.source]}`}>
+              {percent(chapter.mastery)}{chapter.mastered && <span className="mastered"> ✓</span>}
+            </span>
+          </li>)}</ul>
+        </details>
+      </li>;
+    })}</ul>
+    <p className="muted">Maths chapters linked to a trained skill use AKT knowledge tracing; the rest, and all of science, use the share of answers right.</p>
   </div>;
 }
 

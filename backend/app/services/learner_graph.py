@@ -1,8 +1,9 @@
 """One learner's view of the NCERT learning graph: their mastery on every concept and what to learn next.
 
-Status of a concept, from learner_model.concept_mastery (answers linked to the concept, or AKT where it has a skill):
-  mastered    readiness at or above MASTERED
-  learning    readiness between controller.WEAK and MASTERED
+Status of a concept, from learner_model.concept_mastery (once the learner has answered it: AKT where it has a skill,
+else smoothed accuracy):
+  mastered    readiness at or above the concept's mastery threshold (mastery_policy, 0.7 unless set)
+  learning    readiness between controller.WEAK and the threshold
   struggling  readiness below controller.WEAK
   ready       no evidence yet, and every prerequisite in the graph is mastered (needs at least one prerequisite)
   unseen      no evidence yet, otherwise
@@ -13,16 +14,15 @@ are never `ready`.
 from sqlalchemy.orm import Session
 
 from ..schemas import LearnerConcept, LearnerGraph
-from . import controller, learner_model, ncert, ncert_graph
+from . import controller, learner_model, mastery_policy, ncert, ncert_graph
 
-MASTERED = 0.8     # smoothed accuracy reaches it after 3 right of 3: (3 + 1) / (3 + 2)
 LIST_LIMIT = 10
 
 
-def _status(p: float | None) -> str:
+def _status(p: float | None, mastered: float) -> str:
     if p is None:
         return "unseen"
-    if p >= MASTERED:
+    if p >= mastered:
         return "mastered"
     return "struggling" if p < controller.WEAK else "learning"
 
@@ -30,7 +30,8 @@ def _status(p: float | None) -> str:
 def learner_graph(db: Session, learner_id: str, scope: dict) -> LearnerGraph:
     graph = ncert_graph.learning_graph(scope)
     mastery = learner_model.concept_mastery(db, learner_id, ncert.COURSE_ID, [n.id for n in graph.nodes])
-    status = {n.id: _status(mastery[n.id][0]) for n in graph.nodes}
+    policy = mastery_policy.policies(db, [n.id for n in graph.nodes])
+    status = {n.id: _status(mastery[n.id][0], policy[n.id].threshold) for n in graph.nodes}
     for n in graph.nodes:
         if status[n.id] == "unseen" and n.prerequisites and all(status.get(p) == "mastered" for p in n.prerequisites):
             status[n.id] = "ready"
@@ -40,7 +41,8 @@ def learner_graph(db: Session, learner_id: str, scope: dict) -> LearnerGraph:
         nodes.append(LearnerConcept(
             id=n.id, name=n.name, level=n.level, grade=n.grade, subject=n.subject, book_code=n.book_code,
             chapter=n.chapter, prerequisites=n.prerequisites, status=status[n.id],
-            readiness=None if p is None else round(p, 3), source=source, attempts=attempts, correct=correct))
+            readiness=None if p is None else round(p, 3), mastery_threshold=policy[n.id].threshold,
+            source=source, attempts=attempts, correct=correct))
     order = {n.id: (n.grade or 99, n.book_code or "", n.chapter or 0, n.level, n.name) for n in graph.nodes}
     ready = sorted((n.id for n in nodes if n.status == "ready"), key=order.__getitem__)
     review = sorted((n for n in nodes if n.status == "struggling"), key=lambda n: (n.readiness, order[n.id]))

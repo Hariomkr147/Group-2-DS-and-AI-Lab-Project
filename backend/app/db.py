@@ -157,6 +157,72 @@ class MemoryItemRow(Base):
     created_at: Mapped[datetime] = mapped_column(default=_now)
 
 
+class KtSkillRow(Base):
+    """One skill the AKT checkpoint knows (ASSISTments 2009), with the log evidence from Mrityunjay's skill profile.
+    checkpoint_index is the model's own index (skill_map.csv mapped_index), not the ASSISTments id.
+    Loaded by scripts/load_skill_mapping.py; the model_* fields stay empty until the reliability check is run."""
+    __tablename__ = "kt_skills"
+    checkpoint_index: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    assistments_skill_id: Mapped[int] = mapped_column(unique=True)
+    name: Mapped[str | None]
+    name_flag: Mapped[str | None]                         # no_name, single_word, duplicate_name_across_ids, ...
+    data_tier: Mapped[str]                                # A, B or C by log volume
+    n_rows: Mapped[int]                                   # ASSISTments log rows for the skill
+    eligible_for_exact: Mapped[bool]                      # tier A or B and a usable, unique name
+    model_auc: Mapped[float | None]                       # held-out AUC of the checkpoint on this skill
+    model_ece: Mapped[float | None]                       # held-out calibration error
+    reliability_ok: Mapped[bool | None]                   # passed the reliability gate; None until it is run
+    updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
+
+
+class ConceptSkillRow(Base):
+    """One NCERT concept to AKT skill link (or an explicit 'unmapped' row with no skill). mapping_id is
+    "{concept}__S{assistments id}" or "{concept}__NONE". Only exact links on reliable skills should feed AKT;
+    partial links are supporting evidence; unmapped concepts (all of science) use smoothed accuracy."""
+    __tablename__ = "concept_skill_map"
+    mapping_id: Mapped[str] = mapped_column(primary_key=True)
+    concept_id: Mapped[str] = mapped_column(index=True)   # graph concept id, e.g. C07-MAT-08-01
+    skill_index: Mapped[int | None] = mapped_column(ForeignKey("kt_skills.checkpoint_index"))
+    mapping_type: Mapped[str]                             # exact, partial, unmapped
+    evidence: Mapped[str]
+    review_status: Mapped[str]                            # draft_pending_expert, auto_unmapped, approved, rejected
+    model_use: Mapped[str]                                # how the draft says the model may use the link
+    source: Mapped[str]                                   # which file or review the row came from
+    reviewer: Mapped[str | None]
+    updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
+
+
+class AnswerPredictionRow(Base):
+    """What the learner model predicted for one judged NCERT answer, from the answers BEFORE it, next to what the
+    learner actually did: the data to check AKT against smoothed accuracy on our own learners
+    (scripts/eval_predictions.py). Written by tutor.judge_and_record; a table of its own so create_all adds it."""
+    __tablename__ = "answer_predictions"
+    answer_id: Mapped[int] = mapped_column(ForeignKey("answers.id", ondelete="CASCADE"), primary_key=True)
+    learner_id: Mapped[str] = mapped_column(index=True)
+    chapter_id: Mapped[str]                               # the chapter the answer is recorded on, 7-maths-gegp1-8
+    akt_concept: Mapped[str | None]                       # the linked concept AKT reads the answer as, if any
+    akt_skill: Mapped[int | None]                         # its checkpoint skill index (kt_skills.checkpoint_index)
+    p_akt: Mapped[float | None]                           # AKT's chance of a right answer; None: no skill or history
+    p_accuracy: Mapped[float]                             # smoothed accuracy on the chapter so far (0.5 when new)
+    p_chapter: Mapped[float]                              # the chapter score the panel showed (chapter_score)
+    chapter_source: Mapped[str]                           # akt, accuracy or mixed
+    correct: Mapped[bool]                                 # the judge's verdict on the answer
+    model: Mapped[str | None]                             # AKT weights checksum prefix when AKT was on
+    created_at: Mapped[datetime] = mapped_column(default=_now)
+
+
+class ConceptPolicyRow(Base):
+    """Teaching settings for one concept (pack or NCERT graph id), read by services/mastery_policy.py. A concept
+    with no row uses the defaults there. A table of its own so create_all adds it to existing databases."""
+    __tablename__ = "concept_policies"
+    concept_id: Mapped[str] = mapped_column(primary_key=True)
+    mastery_threshold: Mapped[float | None]               # readiness that counts as mastered; None: the default
+    backtrack_on_mastery: Mapped[bool] = mapped_column(default=True)   # False: a weak prerequisite alone is not
+                                                                       # enough to step back to it
+    note: Mapped[str | None]                              # why the setting differs from the default
+    updated_at: Mapped[datetime] = mapped_column(default=_now, onupdate=_now)
+
+
 class LearnerStateRow(Base):
     """Where a learner is in a course across sessions: the topic open in their latest session and the detour stack
     to climb back through. Each session keeps its own copy in `sessions`; this one lets a new session resume."""

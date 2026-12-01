@@ -1,19 +1,25 @@
 """Loads the trained AKT knowledge tracer and predicts the next-answer chance for one concept.
 
-Opt-in: set KT_MODEL=akt. It needs torch (the `rag` extra) and the files in backend/models/akt.
-If anything is missing or fails, `get_tracer()` returns None and the learner model keeps using
-smoothed accuracy. Only concepts listed in concept_skill_map.json are scored; others never get a
-guessed skill.
-NCERT chat records answers per chapter ("7-maths-gegp1-8"); a chapter uses the skill most of its mapped
-learning-graph concepts ("C07-MAT-08-01") share. Science has no ASSISTments skill, so it is never scored.
+Opt-in: set KT_MODEL=akt. It needs torch (the `rag` extra), the files in backend/models/akt, and the
+concept_skill_map table filled by scripts/load_skill_mapping.py --write. If anything is missing or fails,
+`get_tracer()` returns None and the learner model keeps using smoothed accuracy.
+The concept -> skill map is read from the database once and kept in memory; `reload_map()` re-reads it after a
+review. Only links that pass `load_map`'s gate are scored; other concepts never get a guessed skill.
+Skills belong to concepts, never to whole chapters: an NCERT answer is recorded on its chapter ("7-maths-gegp1-8")
+and linked to the topic's learning-graph concepts ("C07-MAT-08-01"); learner_model feeds AKT each answer as the
+skill of a linked concept, and scores a chapter as a mix of AKT and accuracy (learner_model.chapter_score).
+Science has no ASSISTments skill, so it is never scored by AKT.
 """
 import csv
 import hashlib
 import json
 import logging
 import os
-from collections import Counter
 from pathlib import Path
+
+from sqlalchemy import or_, select
+
+from ..db import ConceptSkillRow, KtSkillRow, SessionLocal
 
 log = logging.getLogger(__name__)
 
@@ -25,8 +31,31 @@ SKILLS_SHA256 = "6917720b8727a95aa904c6cee8052b1df829d4fc16d99e38cb72468d67eb3ef
 MAX_HISTORY = 199  # the model was trained on 200-step windows: 199 past answers plus the target
 
 
+def load_map(db) -> dict[str, int]:
+    """Concept -> skill index for the links allowed to feed AKT: exact, not rejected by a reviewer, on a skill with
+    enough data and a usable name (eligible_for_exact) that has not failed the reliability check (reliability_ok
+    is None until it is run). Partial and unmapped links are never used. A concept with two such links takes
+    the skill with more ASSISTments data (the lower index on a tie)."""
+    rows = db.execute(
+        select(ConceptSkillRow.concept_id, ConceptSkillRow.skill_index)
+        .join(KtSkillRow, KtSkillRow.checkpoint_index == ConceptSkillRow.skill_index)
+        .where(ConceptSkillRow.mapping_type == "exact", ConceptSkillRow.review_status != "rejected",
+               KtSkillRow.eligible_for_exact.is_(True),
+               or_(KtSkillRow.reliability_ok.is_(None), KtSkillRow.reliability_ok.is_(True)))
+        .order_by(ConceptSkillRow.concept_id, KtSkillRow.n_rows.desc(), ConceptSkillRow.skill_index)).all()
+    mapping: dict[str, int] = {}
+    for concept, skill in rows:
+        mapping.setdefault(concept, skill)
+    return mapping
+
+
+def _read_map() -> dict[str, int]:
+    with SessionLocal() as db:
+        return load_map(db)
+
+
 class Tracer:
-    def __init__(self, folder: Path = FOLDER):
+    def __init__(self, folder: Path = FOLDER, mapping: dict[str, int] | None = None):
         import torch
         from .akt_net import AKT
 
@@ -47,21 +76,25 @@ class Tracer:
         self.model = AKT(self.n, n_questions=info["n_questions"])  # default sizes match the export
         self.model.load_state_dict(state, strict=True)
         self.model.eval()
-        mapping = json.loads((folder / "concept_skill_map.json").read_text())["map"]
-        if any(not 0 <= i < self.n for i in mapping.values()):
-            raise ValueError("concept_skill_map.json has an index outside the skill map")
-        self.mapping: dict[str, int] = mapping
-        self.chapters = _chapter_skills(mapping)
         self._torch = torch
+        self.set_map(_read_map() if mapping is None else mapping)
+
+    def set_map(self, mapping: dict[str, int]) -> None:
+        """Check a concept -> skill map and swap it in as one step, so a request never sees half of it."""
+        if not mapping:
+            raise ValueError("concept_skill_map has no usable rows: run scripts/load_skill_mapping.py --write")
+        if any(not 0 <= i < self.n for i in mapping.values()):
+            raise ValueError("concept_skill_map has an index outside the skill map")
+        self._map = dict(mapping)          # replaced whole, never edited in place
+
+    @property
+    def mapping(self) -> dict[str, int]:
+        return self._map
 
     def skill_of(self, concept_id: str) -> int | None:
-        """The AKT skill index for a pack concept or an NCERT chapter concept, or None when unmapped."""
-        if concept_id in self.mapping:
-            return self.mapping[concept_id]
-        parts = concept_id.split("-")
-        if len(parts) == 4 and parts[0].isdigit() and parts[3].isdigit():   # grade-subject-book-chapter
-            return self.chapters.get((int(parts[0]), parts[1], int(parts[3])))
-        return None
+        """The AKT skill index for a pack concept or a learning-graph concept, or None when unmapped (always for an
+        NCERT chapter id: a chapter is a mix of skills, see learner_model.chapter_score)."""
+        return self._map.get(concept_id)
 
     def predict(self, concept_id: str, attempts: list[tuple[str, bool]]) -> float | None:
         """Chance of a correct next answer on `concept_id`, from the learner's ordered (concept, correct)
@@ -81,19 +114,6 @@ class Tracer:
             return float(self.model(skills, answers, targets, ex_q=questions, tgt_q=questions)[0, -1].sigmoid())
 
 
-_SUBJECTS = {"MAT": "maths", "SCI": "science"}
-
-
-def _chapter_skills(mapping: dict[str, int]) -> dict[tuple[int, str, int], int]:
-    """(grade, subject, chapter) -> the skill most mapped graph concepts of that chapter use (lowest index on a tie)."""
-    counts: dict[tuple[int, str, int], Counter] = {}
-    for concept, skill in mapping.items():
-        parts = concept.split("-")              # C07-MAT-08-01: class 7, maths, chapter 8, concept 1
-        if len(parts) == 4 and parts[0][:1] == "C" and parts[0][1:].isdigit() and parts[1] in _SUBJECTS                 and parts[2].isdigit():
-            counts.setdefault((int(parts[0][1:]), _SUBJECTS[parts[1]], int(parts[2])), Counter())[skill] += 1
-    return {key: min(c, key=lambda s: (-c[s], s)) for key, c in counts.items()}
-
-
 _tracer: Tracer | None = None
 _tried = False
 
@@ -107,6 +127,24 @@ def get_tracer() -> Tracer | None:
         _tried = True
         try:
             _tracer = Tracer()
-        except Exception as exc:  # missing torch or files, checksum mismatch: fall back quietly
+        except Exception as exc:  # missing torch, files or map rows, checksum mismatch: fall back quietly
             log.warning("AKT unavailable, using smoothed accuracy: %s", exc)
     return _tracer
+
+
+def reload_map() -> int | None:
+    """Re-read the concept -> skill map from the database, after a review or a loader run. A tracer that failed to
+    load (for example because the table was empty) gets another try. Returns the number of mapped concepts, or
+    None when AKT is off or still cannot load. Each server process keeps its own copy, so with several workers
+    a restart is the way to refresh them all."""
+    global _tried
+    if _tracer is None:
+        _tried = False
+        tracer = get_tracer()
+    else:
+        tracer = _tracer
+        tracer.set_map(_read_map())
+    if tracer is None:
+        return None
+    log.info("AKT concept map loaded: %d concepts", len(tracer.mapping))
+    return len(tracer.mapping)
