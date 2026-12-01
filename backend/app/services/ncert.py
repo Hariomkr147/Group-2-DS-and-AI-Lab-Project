@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..db import engine
+from ..request_log import logged
 from ..schemas import Chapter, ChapterTopics, Material, Resource
 from . import math_text
 
@@ -230,7 +231,7 @@ def _remote_embedding(query: str, url: str, key: str) -> list[float]:
 
     request = Request(f"{url.rstrip('/')}/embed", data=json.dumps({"query": query}).encode(),
                       headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-    with build_opener(_NoRedirect()).open(request, timeout=25) as response:
+    with logged(build_opener(_NoRedirect()).open)(request, timeout=25) as response:
         result = json.loads(response.read(65536))
     if not isinstance(result, dict) or result.get("model") != MODEL or result.get("revision") != REVISION:
         raise ValueError("The NCERT embedding model does not match the corpus.")

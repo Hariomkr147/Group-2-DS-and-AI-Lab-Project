@@ -16,6 +16,8 @@ import re
 
 from fastapi import HTTPException
 
+from ..request_log import logged
+
 PROVIDERS = ("gemini", "openai", "anthropic", "ollama", "qwen_finetuned")
 DEFAULT_PROVIDER = os.environ.get("LLM_PROVIDER", "gemini").lower()
 _cache: dict[str, "Provider"] = {}
@@ -163,8 +165,8 @@ def gradio_predict(url, key, system, message, timeout, *, endpoint="predict", op
     import json
     import urllib.request
 
-    open_request = open_request or urllib.request.urlopen
-    url = f"{url.rstrip('/')}/gradio_api/call/{endpoint}"
+    open_request = logged(open_request or urllib.request.urlopen)
+    url =f"{url.rstrip('/')}/gradio_api/call/{endpoint}"
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
     queued = urllib.request.Request(url, data=json.dumps({"data": [system, message]}).encode(), headers=headers)
     with open_request(queued, timeout=timeout) as response:
@@ -218,7 +220,7 @@ class QwenFinetuned(Provider):
         request = urllib.request.Request(
             url + "/predict", data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with logged(urllib.request.urlopen)(request, timeout=timeout) as response:
             result = json.load(response)
         if result.get("protocol_flags"):   # the model wrote a second speaker's turn; do not show it
             raise ValueError("Qwen reply failed the server's protocol check")

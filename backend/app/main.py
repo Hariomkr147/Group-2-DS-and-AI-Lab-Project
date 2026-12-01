@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import request_log
 from .db import Base, CourseRow, SessionLocal, engine
 from .routers import auth, courses, learners, llm, practice, search, sessions
 from .sample_pack import SAMPLE_PACK
@@ -25,6 +26,9 @@ from .services import course_store, ncert
 # Root stays at WARNING so libraries (httpx, transformers) stay quiet; app.* loggers print INFO.
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)
+# app.access replaces uvicorn's access line, so each incoming request is logged once (see app/request_log.py).
+logging.getLogger("uvicorn.access").disabled = True
+request_log.install_httpx_logging()
 
 PRODUCTION = os.environ.get("APP_ENV") == "production"
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
@@ -61,6 +65,10 @@ async def security_headers(request: Request, call_next):
     if not request.url.path.startswith("/docs"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+# Added last so it is the outermost layer and times the whole request, CORS and auth included.
+app.middleware("http")(request_log.access_middleware)
 
 
 api_router = APIRouter(prefix="/api")

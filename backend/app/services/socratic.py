@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .. import prompts
+from ..request_log import logged
 from ..schemas import Action, Concept, Question
 from . import guardrails, llm, misconception, ncert, step_finder, trace
 
@@ -426,7 +427,7 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode) -> s
             request = Request(f"{url}/predict", headers=headers, data=json.dumps(
                 {"messages": messages, "max_new_tokens": 192}, ensure_ascii=False,
             ).encode())
-            with open_request(request, timeout=20) as response:
+            with logged(open_request)(request, timeout=20) as response:  # gradio_predict logs its own calls
                 result = json.loads(response.read(65536))
         if (isinstance(result, dict) and result.get("task") == "socratic_response_generation"
                 and result.get("protocol_flags") == []
