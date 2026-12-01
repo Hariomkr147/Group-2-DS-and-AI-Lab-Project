@@ -19,6 +19,7 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
+from .. import prompts
 from . import guardrails, llm
 
 log = logging.getLogger(__name__)
@@ -27,13 +28,7 @@ DEFAULT_PROVIDER = "qwen_finetuned"
 MODEL_OFF = ("", "none", "off")       # STEP_FINDER_PROVIDER values that leave only the arithmetic check
 MAX_LINES = 12
 
-SYSTEM = (
-    "You check a school learner's working against a reference solution. "
-    "Find the first step in the learner's working that is wrong. "
-    "A different method that is valid and reaches the correct answer is not an error. "
-    "If no step is wrong, answer 0. Do not invent errors. "
-    'Reply with JSON only: {"first_wrong_step": <number>, "error": "<one short sentence, empty if 0>"}'
-)
+SYSTEM = prompts.get("step_finder", "system")   # app/prompts.toml
 
 
 @dataclass

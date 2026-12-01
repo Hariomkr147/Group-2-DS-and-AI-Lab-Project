@@ -21,9 +21,10 @@ BASE_REVISION = os.getenv("QWEN_BASE_REVISION") or adapter.revision
 MAX_NEW_TOKENS = 192     # same limit as the Kaggle hosting notebook
 MAX_HISTORY = 12        # earlier turns are dropped so the prompt stays short
 
-# The prompt the model was fine-tuned on. Keep the wording.
+# The prompt the model was fine-tuned on, with "maths" dropped so it names no subject. Keep the rest of the
+# wording, and keep it the same as [socratic].tutor in backend/app/prompts.toml.
 SYSTEM_TEMPLATE = (
-    "You are a Socratic maths tutor. Guide the student one step at a time "
+    "You are a Socratic tutor. Guide the student one step at a time "
     "with questions and hints. Never state the final answer.\n\n"
     "Problem: {question}\n"
     "Correct final answer (for checking only, never reveal it): {answer}"
