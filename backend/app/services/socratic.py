@@ -404,7 +404,8 @@ def _unavailable(reason: str) -> None:
     return None
 
 
-def _hosted(question: str, context: str, evidence: str, mode: TeachingMode) -> str | None:
+def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, system: str | None = None) -> str | None:
+    """`system` replaces the [grounded] system prompt (tutor v2 sends its own); None keeps it."""
     url = os.getenv("NCERT_MODEL_URL", "").rstrip("/")
     key = os.getenv("NCERT_MODEL_API_KEY", "")
     if not url or not key:
@@ -424,7 +425,7 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode) -> s
     else:
         headers["Authorization"] = f"Bearer {key}"
     messages = [
-        {"role": "system", "content": GROUNDED_SYSTEM.format(goal=_TEACHING_GOALS[mode])},
+        {"role": "system", "content": system or GROUNDED_SYSTEM.format(goal=_TEACHING_GOALS[mode])},
         {"role": "user", "content": json.dumps(
             # 2000 leaves room for the conversation memory (services/memory.py); without it the context stays under 900
             {"textbook_passage": evidence, "topic_question": context[:2000], "student_message": question},
@@ -481,12 +482,15 @@ def _draft_problem(reply: str, *, mode: TeachingMode, problem: str, solution) ->
 
 
 def grounded(question: str, context: str, passage: dict, *, mode: TeachingMode = "explain",
-             previous_reply: str = "", problem: str = "", calculation: str = "") -> tuple[str, str, str]:
-    """The reply, who wrote it ("hosted" or "extractive"), and for an extractive reply, what was used and why."""
+             previous_reply: str = "", problem: str = "", calculation: str = "",
+             system: str | None = None) -> tuple[str, str, str]:
+    """The reply, who wrote it ("hosted" or "extractive"), and for an extractive reply, what was used and why.
+    `system` replaces the [grounded] system prompt for the model call (tutor v2); the checks and fallbacks are the same."""
     evidence = ncert.passage_text(passage)
     solution = step_finder.arithmetic_value(calculation.replace("−", "-")) if calculation else None
     _HOSTED_FAILURE.set("")
-    reply = _hosted(question, context, evidence[:2400], mode)
+    reply = (_hosted(question, context, evidence[:2400], mode) if system is None
+             else _hosted(question, context, evidence[:2400], mode, system=system))
     # Output guard for every mode: the exercise detector can miss a word problem, so check the reply itself.
     leaked = bool(reply) and guardrails.leaks_result(reply, problem or question)
     if not reply:

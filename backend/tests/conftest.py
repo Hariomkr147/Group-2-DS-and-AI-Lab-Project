@@ -30,6 +30,9 @@ os.environ["MESSAGE_CLASSIFIER_PROVIDER"] = "templates"  # the message classifie
 os.environ["STEP_FINDER_PROVIDER"] = "none"
 os.environ["MISCONCEPTION_PROVIDER"] = ""  # empty: follow SOCRATIC_PROVIDER (blocks a value from backend/.env)
 os.environ["NCERT_ENABLED"] = ""
+os.environ["TUTOR_VERSION"] = "v1"  # v2 tests turn it on themselves (blocks a value from backend/.env)
+os.environ["V2_PLANNER_PROVIDER"] = "templates"  # no Gemini calls unless a test sets a fake model
+os.environ["V2_PLAN_LOG"] = ""
 
 import pytest
 from fastapi.testclient import TestClient
