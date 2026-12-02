@@ -89,17 +89,30 @@ def test_a_new_topic_gets_the_summary_but_not_the_old_chat(ncert_client, monkeyp
     assert "Topics covered earlier this session: “Acids”." in contexts[-1]
 
 
-def test_short_term_drops_the_oldest_turns_to_fit(client):
+def test_pack_sends_everything_whole_with_the_chat_last():
+    head = "Class 10 science. Topic: Salts.\nCurrent exercise: " + "e" * 900
+    recent = "\n".join(f"Student: question {n} " + "x" * 600 if n % 2 == 0 else "Tutor: " + "y" * 1500 + f" tutor {n}?"
+                       for n in range(6))
+    notes = "\n".join(f"- Already explained: note {n} " + "n" * 150 for n in range(6))
+    text, turns, kept_notes, summary = memory.pack(head, summary="s" * 800, notes=notes, recent=recent)
+    assert text == (f"{head}\nLearner so far: {'s' * 800}\nNotes from earlier chat (checked against it):\n{notes}"
+                    f"\nRecent chat, oldest first:\n{recent}")                    # nothing cut, chat last
+    assert (turns, kept_notes, summary) == (6, 6, True)
+    assert memory.pack("head") == ("head", 0, 0, False)
+
+
+def test_short_term_keeps_the_last_turns_whole(ncert_client):
     with SessionLocal() as db:
-        db.add(SessionRow(id="m1", learner_id="l", course_id="demo-math", stack=[], tries=0, pending=None))
+        db.add(SessionRow(id="m1", learner_id="l", course_id=ncert.COURSE_ID, stack=[], tries=0, pending=None))
         for n in range(8):
-            db.add(TurnRow(session_id="m1", role="learner", text=f"question {n} " + "x" * 300))
+            db.add(TurnRow(session_id="m1", role="learner", text=f"question {n}\n" + "x" * 300))
             db.add(TurnRow(session_id="m1", role="tutor", text="y" * 600 + f" tutor {n}?"))
         db.commit()
         recent, kept = memory.short_term(db, "m1")
-    assert len(recent) <= memory.SHORT_TERM_CHARS and 0 < kept < memory.SHORT_TERM_TURNS
-    assert recent.endswith("tutor 7?")                             # a tutor turn keeps its end, where its question is
-    assert all(len(line) <= len("Student: ") + memory.TUTOR_CHARS for line in recent.splitlines())
+    lines = recent.splitlines()
+    assert kept == len(lines) == memory.SHORT_TERM_TURNS
+    assert lines[0] == "Student: question 5 " + "x" * 300                     # whole, on one line
+    assert lines[-1] == "Tutor: " + "y" * 600 + " tutor 7?"
 
 
 def test_visited_keeps_first_seen_order_and_moves_a_revisit_last():

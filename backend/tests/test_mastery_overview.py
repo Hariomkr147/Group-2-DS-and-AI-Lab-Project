@@ -28,9 +28,25 @@ def test_mastery_per_subject_and_chapter(ncert_client):
     ch8 = maths["chapters"][1]
     assert (ch8["mastery"], ch8["mastered"], ch8["source"], ch8["answers"]) == (0.8, True, "accuracy", 3)
     assert ch8["title"] and ch8["mastery_threshold"] == 0.7
-    assert maths["mastery"] == 0.683 and maths["mastered"] is False   # (0.8 x 3 + 0.333 x 1) / 4, below 0.7
+    assert maths["mastery"] == 0.076 and maths["mastered"] is False   # (0.8 + 0.333) / 15 chapters
     assert (maths["answers"], maths["correct"]) == (4, 3)
-    assert science["mastery"] == 0.5 and science["mastered"] is False and science["source"] == "accuracy"
+    assert (maths["chapters_total"], maths["chapters_practised"], maths["chapters_mastered"]) == (15, 2, 1)
+    assert science["mastery"] == 0.038 and science["mastered"] is False   # 0.5 / 13 chapters and science["source"] == "accuracy"
+    assert science["chapters_total"] == 13
+
+
+def test_subject_is_mastered_only_when_every_chapter_is(ncert_client):
+    """One strong chapter counts as one of 15: it neither masters the subject nor lifts it much."""
+    _answers(ncert_client, {"7-maths-gegp1-8": [True] * 8})          # (8 + 1) / (8 + 2) = 0.9
+    maths = ncert_client.get("/learners/admin/mastery").json()["subjects"][0]
+    assert maths["mastery"] == 0.06 and maths["mastered"] is False    # 0.9 / 15 chapters
+    assert (maths["chapters_practised"], maths["chapters_mastered"], maths["chapters_total"]) == (1, 1, 15)
+
+
+def test_chapter_count_per_class_and_subject():
+    from app.services import ncert
+    assert ncert.chapter_count(10, "maths") == 14 and ncert.chapter_count(9, "maths") == 14
+    assert ncert.chapter_count(6, "science") == 12 and ncert.chapter_count(11, "maths") == 0
 
 
 def test_chapter_uses_its_own_threshold(ncert_client):

@@ -14,6 +14,8 @@ const STAGE_KIND = {
   output_check: ['guard', 'Guardrail'],
   conversation: ['understand', 'Understanding'], classifier: ['understand', 'Understanding'],
   lesson: ['understand', 'Understanding'], retrieval: ['understand', 'Retrieval'],
+  planner: ['understand', 'Planner'], planner_input: ['understand', 'Planner'],
+  planner_model: ['understand', 'Planner'], planner_check: ['understand', 'Planner'],
   grading: ['learner', 'Assessment'], diagnosis: ['learner', 'Assessment'],
   learner_model: ['learner', 'Learner model'], controller: ['learner', 'Controller'],
   prerequisite_check: ['learner', 'Controller'],

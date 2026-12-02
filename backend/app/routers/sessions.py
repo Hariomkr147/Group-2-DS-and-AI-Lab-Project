@@ -15,6 +15,7 @@ from ..db import CourseRow, SessionLocal, SessionRow, TurnDetailRow, TurnRow, Tu
 from ..schemas import MessageIn, SessionCreate, SessionInfo, TutorReply, Turn
 from ..security import current_user, limit_messages
 from ..services import course_store, ncert, trace, tutor
+from ..services.v2 import tutor as tutor_v2
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 log = logging.getLogger(__name__)
@@ -111,9 +112,10 @@ def _run_turn(db: Session, session_id: str, body: MessageIn, user: str,
         trace.emit("replay", "Already answered", "this message was sent before, so the saved reply is returned")
         return _replay(existing, message), None
     limit_messages(user)
-    reply = tutor.handle_message(db, session, body.text, body.new_topic, body.concept_id, topic_heading=body.topic_heading,
-                                 topic_chapter=body.topic_chapter.model_dump() if body.topic_chapter else None,
-                                 graph_concept=body.graph_concept, resume=body.resume)
+    handle = tutor_v2.handle_message if tutor_v2.enabled() else tutor.handle_message   # TUTOR_VERSION=v2
+    reply = handle(db, session, body.text, body.new_topic, body.concept_id, topic_heading=body.topic_heading,
+                   topic_chapter=body.topic_chapter.model_dump() if body.topic_chapter else None,
+                   graph_concept=body.graph_concept, resume=body.resume)
     try:
         db.flush()
         turn_id = db.scalars(select(TurnRow.id).where(TurnRow.session_id == session_id)

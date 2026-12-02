@@ -229,7 +229,8 @@ class ChapterMastery(BaseModel):
 
 
 class SubjectMastery(BaseModel):
-    """Mastery in one class and subject: its chapters' mastery weighted by their answers."""
+    """Mastery in one class and subject. mastery is the average of chapter mastery over all chapters_total
+    chapters, untried ones counting as 0. mastered needs every chapter in the subject mastered."""
     grade: int
     subject: str
     mastery: float
@@ -238,6 +239,9 @@ class SubjectMastery(BaseModel):
     source: Literal["akt", "accuracy", "mixed"]
     answers: int
     correct: int
+    chapters_total: int                      # chapters in the class and subject's books
+    chapters_practised: int                  # chapters with at least one checked answer
+    chapters_mastered: int
     chapters: list[ChapterMastery]
 
 

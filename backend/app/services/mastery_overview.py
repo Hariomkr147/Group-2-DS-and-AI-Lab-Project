@@ -3,8 +3,11 @@
 NCERT chat records each checked answer on its chapter ("7-maths-gegp1-8": class, subject, book, chapter).
 A chapter's mastery is learner_model.chapter_score: AKT on the answers linked to a concept with a skill, smoothed
 accuracy on the rest, weighted by their answers ("mixed" when both; always accuracy for science, which has no AKT
-skill). A subject's mastery is its chapters' mastery weighted by their answers, as in learner_model.skill_level.
-Thresholds come from mastery_policy (0.7 unless a row says otherwise).
+skill). A subject's mastery is the plain average of its chapters' mastery over every chapter in the subject's
+books (ncert.chapter_count), an untried chapter counting as 0: practising one chapter well does not make the whole
+subject look strong. Coverage is reported beside it (chapters practised and mastered out of the subject's total),
+and a subject counts as mastered only when every one of its chapters is. Thresholds come from mastery_policy (0.7
+unless a row says otherwise).
 """
 from sqlalchemy.orm import Session
 
@@ -40,12 +43,13 @@ def overview(db: Session, learner_id: str, course_id: str = ncert.COURSE_ID) -> 
     out = []
     for (grade, subject), chapters in sorted(subjects.items()):
         chapters.sort(key=lambda c: c.chapter)
-        total = sum(c.answers for c in chapters)
-        p = sum(c.mastery * c.answers for c in chapters) / total
         sources = {"akt", "accuracy"} if any(c.source == "mixed" for c in chapters) else {c.source for c in chapters}
-        limit = mastery_policy.DEFAULT_THRESHOLD
+        mastered = sum(c.mastered for c in chapters)
+        chapters_total = max(ncert.chapter_count(grade, subject), len(chapters))
+        p = sum(c.mastery for c in chapters) / chapters_total      # untried chapters count as 0
         out.append(SubjectMastery(
-            grade=grade, subject=subject, mastery=round(p, 3), mastery_threshold=limit, mastered=p >= limit,
-            source=sources.pop() if len(sources) == 1 else "mixed", answers=total,
-            correct=sum(c.correct for c in chapters), chapters=chapters))
+            grade=grade, subject=subject, mastery=round(p, 3), mastery_threshold=mastery_policy.DEFAULT_THRESHOLD,
+            mastered=mastered == chapters_total, source=sources.pop() if len(sources) == 1 else "mixed",
+            answers=sum(c.answers for c in chapters), correct=sum(c.correct for c in chapters), chapters_total=chapters_total,
+            chapters_practised=len(chapters), chapters_mastered=mastered, chapters=chapters))
     return MasteryOverview(learner_id=learner_id, course_id=course_id, subjects=out)

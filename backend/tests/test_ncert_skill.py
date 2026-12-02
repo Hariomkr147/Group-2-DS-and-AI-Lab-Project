@@ -48,7 +48,7 @@ def test_judged_answers_update_mastery_and_skill_level(client, monkeypatch):
 
     # 2 right of 3 judged (the unclear one is not recorded): (2 + 1) / (3 + 2) = 0.6
     (maths,) = client.get("/learners/admin/mastery").json()["subjects"]   # classes and subjects never mix
-    assert (maths["grade"], maths["subject"], maths["mastery"], maths["source"]) == (7, "maths", 0.6, "accuracy")
+    assert (maths["grade"], maths["subject"], maths["mastery"], maths["source"]) == (7, "maths", 0.04, "accuracy")   # 0.6 / 15 chapters
     assert (maths["answers"], maths["correct"], maths["mastered"]) == (3, 2, False)
     # the 1 to 10 level the memory summary quotes: 1 + 9 * 0.6 = 6.4 -> 6
     with SessionLocal() as db:

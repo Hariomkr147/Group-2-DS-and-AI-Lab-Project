@@ -30,6 +30,11 @@ MIN_SCORE = 0.60
 PREREQUISITE_MIN_SCORE = 0.45   # shortcut: passage-to-passage similarity; 0.55 found nothing (best match 0.497), not yet calibrated on the corpus
 FOLLOWUP_MIN_SCORE = 0.35       # shortcut: message-to-active-passage similarity for follow-ups, not yet calibrated
 CHAPTER_MARGIN = 0.025
+# Score bands for opening a topic, from the 29 Nov retrieval calibration (170 queries). The scores
+# are specific to this encoder and release: recalibrate when either changes.
+HIGH_SCORE = 0.675              # at or above: open the topic directly
+RECOVERY_MIN_SCORE = 0.55       # MIN_SCORE down to this: only inside a known class and subject, and only after the
+                                # learner confirms the topic (it recovered real evidence, e.g. q124 at 0.589)
 GRAPH_COURSE_KEY = "ncert-class-6-10-maths-science"   # learning_graph run built over the whole corpus
 log = logging.getLogger(__name__)
 _info_log = logging.getLogger("uvicorn.error")  # info lines show under uvicorn; no app logging config exists
@@ -46,6 +51,7 @@ _ELIGIBLE = """
           AND btrim(p.heading) !~* '^(ans(wer)?s?|solutions?)([.:[:space:]]|$)'
           AND btrim(p.heading) !~* '^(a note to the reader|preface|foreword|table of contents|acknowledg(e)?ments)$'
           AND length(btrim(regexp_replace(p.content, :image_pattern, '', 'g'))) >= 80
+          AND NOT (p.passage_id = ANY(CAST(:answer_pages AS text[])))   -- solution sections (ANSWER_PAGES)
           AND (CAST(:grade AS smallint) IS NULL OR p.grade = :grade)
           AND (CAST(:subject AS text) IS NULL OR p.subject = :subject)
           AND (CAST(:book_code AS text) IS NULL OR p.book_code = :book_code)
@@ -194,7 +200,30 @@ _SIMILARITY = text("""
 """ + _ELIGIBLE + """
     AND p.passage_id = :passage_id
 """)
+_CHUNK_SCORES = text("""
+    SELECT p.passage_id, 1 - (p.embedding <=> CAST(:embedding AS vector)) AS score
+""" + _ELIGIBLE + """
+    AND p.passage_id = ANY(:passage_ids)
+""")
 _IMAGE = r"!\[[^]]*\]\([^)]*\)"
+
+
+def _answer_pages() -> list[str]:
+    """Passage ids of the solution sections bundled into the chapter PDFs (the Class 6-8 maths books), which the
+    release's answer_risk flag and heading filter miss (e.g. calibration q102). Made by eval/ncert/find_answer_pages.py
+    for one release: a list made for another release is ignored, with a warning."""
+    path = Path(__file__).with_name("ncert_answer_pages.json")
+    if not path.exists():
+        return []
+    listed = json.loads(path.read_text(encoding="utf-8"))
+    if listed.get("release") != RELEASE:
+        log.warning("ncert_answer_pages.json is for release %s, not %s: answer pages are not excluded. "
+                    "Rerun eval/ncert/find_answer_pages.py.", listed.get("release"), RELEASE)
+        return []
+    return [pid for section in listed["sections"] for pid in section["passage_ids"]]
+
+
+ANSWER_PAGES = _answer_pages()
 # Titles follow the indexed PDFs in the corpus inventory.
 _CHAPTER_TITLES = json.loads(Path(__file__).with_name("ncert_chapter_titles.json").read_text(encoding="utf-8"))
 
@@ -264,7 +293,7 @@ def _query(statement, scope: dict, **extra) -> list[dict]:
     if not configured():
         raise HTTPException(503, "NCERT retrieval is not configured.")
     params = {key: scope.get(key) for key in ("grade", "subject", "book_code", "chapter")}
-    params.update(release=RELEASE, revision=REVISION, model=MODEL, image_pattern=_IMAGE, **extra)
+    params.update(release=RELEASE, revision=REVISION, model=MODEL, image_pattern=_IMAGE, answer_pages=ANSWER_PAGES, **extra)
     try:
         with engine.begin() as conn:
             conn.execute(text("SET TRANSACTION READ ONLY"))
@@ -291,14 +320,144 @@ def topic_passage(scope: dict, heading: str) -> dict | None:
     log.warning("topic_passage SQL (%d rows):\n%s;", len(rows), _runnable_sql(_TOPIC_PASSAGE, scope, heading=heading, limit=limit))
     if not rows:
         return None
-    # The first chunk opens the topic and keeps its id, page and link; later chunks extend its text.
-    return {**rows[0], "content": "\n\n".join(row["content"] for row in rows)}
+    # The first chunk opens the topic and keeps its id, page and link; later chunks extend its text. The chunks are
+    # kept too, so the reply writer can be given the ones that fit the learner's message (focus()).
+    return {**rows[0], "content": "\n\n".join(row["content"] for row in rows),
+            "chunks": [{"passage_id": row["passage_id"], "physical_page": row["physical_page"],
+                        "content": row["content"]} for row in rows]}
+
+
+def scoped(filters: dict) -> bool:
+    """Whether a search was limited to one class and subject."""
+    return bool(filters.get("grade") and filters.get("subject"))
+
+
+def band(score: float, is_scoped: bool) -> str:
+    """How a topic found with `score` may be opened:
+      "open"    - directly (HIGH_SCORE or more, or MIN_SCORE or more inside a known class and subject);
+      "confirm" - ask the learner first ("Do you mean ...?"): MIN_SCORE to HIGH_SCORE with no known class and
+                  subject, where a wrong pick is likelier, or RECOVERY_MIN_SCORE to MIN_SCORE inside a known one;
+      "none"    - not a match.
+    The calibration found that raising the floor to HIGH_SCORE cut wrong picks from 5 to 1 of 21 but held 7 more
+    good ones; asking keeps the good ones and stops the wrong ones."""
+    if score >= HIGH_SCORE or (score >= MIN_SCORE and is_scoped):
+        return "open"
+    if score >= MIN_SCORE or (score >= RECOVERY_MIN_SCORE and is_scoped):
+        return "confirm"
+    return "none"
+
+
+# "A vs B", "difference between A and B", "compare A and/with/to B", "how is A different from B".
+_COMPARISON = [re.compile(pattern, re.I) for pattern in (
+    r"\bdiff(?:erence|erences|er)\s+between\s+(?P<a>.+?)\s+and\s+(?P<b>.+)",
+    r"\bcompare\s+(?P<a>.+?)\s+(?:and|with|to)\s+(?P<b>.+)",
+    r"\bhow\s+(?:is|are|does|do)\s+(?P<a>.+?)\s+differ(?:ent)?\s+from\s+(?P<b>.+)",
+    r"^(?:explain\s+)?(?P<a>.+?)\s+(?:vs\.?|versus|compared\s+(?:to|with))\s+(?P<b>.+)",
+)]
+_FILLER = re.compile(r"^(?:the|a|an|explain|what(?:'s| is| are))\s+", re.I)
+_QUALIFIER = re.compile(r"\s+(?:in|for|of|when|at|during|on)\s+.*$", re.I)
+
+
+def comparison_sides(query: str) -> tuple[str, str] | None:
+    """The two things a comparison question asks about, each to be searched on its own; None for any other message.
+    The calibration found one search per side put both sides in the evidence for 6/6 comparisons, against 1/6 for
+    the whole question. A side borrows the other's head noun when it has none ("simple and compound interest" ->
+    "simple interest", "Newton's second versus third law" -> "Newton's second law"). Sides without a word, such as
+    "the difference between 45 and 18", are a sum, not a comparison."""
+    for pattern in _COMPARISON:
+        found = pattern.search(query.strip().rstrip("?.! "))
+        if not found:
+            continue
+        a, b = (_FILLER.sub("", found[side].strip(" ,;:")) for side in ("a", "b"))
+        if not all(re.search(r"[a-z]{3}", side, re.I) for side in (a, b)) or a.casefold() == b.casefold():
+            return None
+        head = _QUALIFIER.sub("", b).split()
+        if len(head) >= 2 and len(a.split()) <= 2 and head[-1].casefold() not in a.casefold().split():
+            a = f"{a} {head[-1]}"
+        return a, b
+    return None
+
+
+def rank_sides(sides: tuple[str, str], scope: dict) -> list[dict] | None:
+    """The best passage for each side, or None unless every side has one that band() would open without asking
+    (a comparison is not worth a "Do you mean ...?" per side; the whole question is searched instead)."""
+    is_scoped = scoped(scope)
+    picked = []
+    for side in sides:
+        rows = rank(side, scope, limit=1)
+        if not rows or band(rows[0]["score"], is_scoped) != "open":
+            return None
+        picked.append(rows[0])
+    return picked
+
+
+def comparison_passage(rows: list[dict]) -> dict:
+    """One passage to teach a comparison from: the shared passage when both sides found the same one (a summary
+    that states both), else each side's passage under its own heading. Identity (chapter, concept, citation) is
+    the first side's; "sides" keeps both so a follow-up can reopen them (tutor._current_passage)."""
+    if len({row["passage_id"] for row in rows}) == 1:
+        return rows[0]
+    content = "\n\n".join(f"### {topic_title(row['heading'])} (Class {row['grade']} {row['subject']}, "
+                          f"chapter {row['chapter']})\n\n{row['content']}" for row in rows)
+    first = {key: value for key, value in rows[0].items() if key != "chunks"}
+    return {**first, "content": content, "sides": rows}
+
+
+def evidence_min_score() -> float:
+    """How close in meaning a chunk of the open topic must be to the learner's message to be kept
+    (NCERT_EVIDENCE_MIN_SCORE, default 0.55: the lower band of the 29 Nov calibration, for a search already inside
+    the known topic). The closest chunk is always kept."""
+    try:
+        return float(os.getenv("NCERT_EVIDENCE_MIN_SCORE", "0.55"))
+    except ValueError:
+        return 0.55
+
+
+def _chunk_scores(passage: dict, query: str) -> dict[str, float]:
+    """Cosine similarity between `query` and each chunk of a topic, by passage id."""
+    try:
+        vector = embed(query)
+    except (ImportError, OSError, RuntimeError, ValueError) as error:
+        log.warning("NCERT encoder unavailable (%s: %s)", type(error).__name__, error)
+        raise HTTPException(503, "The NCERT question encoder is unavailable.") from None
+    ids = [chunk["passage_id"] for chunk in passage["chunks"]]
+    rows = _query(_CHUNK_SCORES, chapter_of(passage).model_dump(), embedding=str(vector), passage_ids=ids)
+    return {row["passage_id"]: float(row["score"]) for row in rows}
+
+
+def focus(passage: dict, query: str) -> tuple[dict, str]:
+    """The passage with only the chunks relevant to `query`, and what was kept ("" when it is unchanged).
+
+    A whole topic (topic_passage, up to NCERT_TOPIC_PASSAGES chunks) may hold parts that do not bear on the learner's
+    message, such as an opening activity. Every chunk scoring at least evidence_min_score() against `query` is kept,
+    and always the closest one, in page order and whole: a narrow question gets one or two chunks, a broad one the
+    whole topic. A vague message ("ok", "explain that again") matches no chunk well (best below
+    FOLLOWUP_MIN_SCORE), so the whole topic is kept, as it is when the encoder is down. One chunk is unchanged."""
+    chunks = passage.get("chunks") or []
+    if len(chunks) < 2 or not query.strip():
+        return passage, ""
+    try:
+        scores = _chunk_scores(passage, query)
+    except HTTPException:
+        return passage, f"the whole topic, {len(chunks)} parts (the encoder was unavailable)"
+    best = max(scores.values(), default=0.0)
+    if best < FOLLOWUP_MIN_SCORE:
+        return passage, f"the whole topic, {len(chunks)} parts (no part matched the message well, best {best:.2f})"
+    cutoff = evidence_min_score()
+    chosen = [c for c in chunks if scores.get(c["passage_id"], -1.0) >= cutoff or scores.get(c["passage_id"]) == best]
+    if len(chosen) == len(chunks):
+        return passage, f"the whole topic, {len(chunks)} parts (all matched the message)"
+    return ({**passage, "content": "\n\n".join(c["content"] for c in chosen), "chunks": chosen},
+            f"{len(chosen)} of {len(chunks)} parts, those matching the message (score {cutoff:.2f} or more, "
+            f"best {best:.2f})")
 
 
 def _runnable_sql(statement, scope: dict, **extra) -> str:
-    """Debug aid: the statement with its values inlined, ready to paste into the SQL editor."""
+    """Debug aid: the statement with its values inlined, ready to paste into the SQL editor. The answer-page id list
+    is elided (hundreds of ids, in ncert_answer_pages.json), like the query embedding."""
     params = {key: scope.get(key) for key in ("grade", "subject", "book_code", "chapter")}
-    params.update(release=RELEASE, revision=REVISION, model=MODEL, image_pattern=_IMAGE, **extra)
+    params.update(release=RELEASE, revision=REVISION, model=MODEL, image_pattern=_IMAGE,
+                  answer_pages=f"<{len(ANSWER_PAGES)} answer-page ids from ncert_answer_pages.json>", **extra)
     return str(statement.bindparams(**params).compile(dialect=engine.dialect, compile_kwargs={"literal_binds": True}))
 
 
@@ -312,6 +471,14 @@ def _topic_passage_limit() -> int:
 
 def chapter_title(scope: dict) -> str:
     return _CHAPTER_TITLES.get(scope.get("book_code"), {}).get(str(scope.get("chapter")), "") or ""
+
+
+def chapter_count(grade: int, subject: str) -> int:
+    """Chapters in a class and subject across its books, from the titles file (0 if it lists none).
+    NCERT book codes start with the class (f = 6 ... j = 10); maths books are gp/mh, science cu/sc."""
+    def book_of(code: str) -> tuple[int, str]:
+        return ord(code[0]) - ord("a") + 1, "maths" if code[2:4] in ("gp", "mh") else "science"
+    return sum(len(titles) for code, titles in _CHAPTER_TITLES.items() if book_of(code) == (grade, subject))
 
 
 def topic_title(heading: str) -> str:
