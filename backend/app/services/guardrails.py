@@ -102,14 +102,14 @@ _VALUE = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:/\d+)?(?!\w|\.\d)")
 MAX_PROBLEM_NUMBERS = 6       # more numbers than this is working or a table, not a short problem
 
 
-def _values(text: str) -> list[Fraction]:
+def _values(text: str, unique: bool = True) -> list[Fraction]:
     values = []
     for match in _VALUE.findall(text):
         try:
             value = Fraction(match)
         except (ValueError, ZeroDivisionError):
             continue
-        if value not in values:
+        if not unique or value not in values:
             values.append(value)
     return values
 
@@ -118,8 +118,8 @@ def likely_results(problem: str) -> set[Fraction]:
     """Values a reply should not state for a problem nobody stored an answer for: the sum and product of all its
     numbers and every pairwise sum, difference, product and quotient. Numbers the student wrote and the trivial
     0 and 1 are left out, so restating the question or saying "step 1" is not a leak."""
-    numbers = _values(problem)
-    if not 2 <= len(numbers) <= MAX_PROBLEM_NUMBERS:
+    numbers = _values(problem, unique=False)       # repeats count: "1 + 1" has two numbers
+    if len(numbers) < 2 or len(set(numbers)) > MAX_PROBLEM_NUMBERS:
         return set()
     total, product = sum(numbers, Fraction(0)), Fraction(1)
     for number in numbers:

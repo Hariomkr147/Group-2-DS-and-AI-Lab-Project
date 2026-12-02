@@ -27,10 +27,13 @@ MOVES: tuple[str, ...] = get_args(Move)
 
 
 class Topic(BaseModel):
-    """A textbook topic, in the shape of a v1 stack entry."""
+    """A textbook topic, in the shape of a v1 stack entry. A comparison ("A vs B") is side A with side B in
+    `compare_with`: it is taught from one passage per side (policy.passage_of, ncert.comparison_passage), and its
+    chapter, concept and citation are side A's."""
     passage_id: str
     heading: str
     chapter: dict                      # grade, subject, book_code, chapter
+    compare_with: "Topic | None" = None
 
     @classmethod
     def from_passage(cls, passage: dict) -> "Topic":
@@ -43,7 +46,8 @@ class Topic(BaseModel):
 
     @property
     def title(self) -> str:
-        return ncert.topic_title(self.heading)
+        own = ncert.topic_title(self.heading)
+        return f"{own} and {self.compare_with.title}" if self.compare_with else own
 
 
 class Asked(BaseModel):
@@ -60,6 +64,7 @@ class State(BaseModel):
     stack: list[Topic] = Field(default_factory=list)   # topics to return to, the main topic first
     help_streak: int = 0               # help requests in a row on this topic
     last_reply: str = ""
+    offered: Topic | None = None       # a topic matched with middling confidence: "Do you mean ...?" awaits a reply
 
     @property
     def in_detour(self) -> bool:

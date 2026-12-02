@@ -1,9 +1,11 @@
 """v2 tutoring turn for NCERT sessions. Same signature as v1's tutor.handle_message; TUTOR_VERSION=v2 picks it.
 
     side-panel pick  -> open that topic (no planner call)
-    input guard      -> TF-IDF router: a confident answer request is redirected (no planner call)
+    input guard      -> TF-IDF router, only when V2_TFIDF_ROUTER=on: a confident answer request is redirected
     gather -> plan -> apply -> respond   (policy.py, planner.py, responder.py)
-    save             -> state, the two turns, the learner's saved place, a memory capture when due
+    save             -> state, the two turns and the learner's saved place
+
+No conversation memory: the reply writer sees the topic, the move and the message only.
 
 Course-pack sessions (not NCERT) stay on v1.
 """
@@ -15,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from ...db import LearnerStateRow, SessionRow, TurnRow
 from ...schemas import Action, InputLabel, TutorReply
-from .. import guardrails, memory, ncert, socratic, trace
+from .. import guardrails, ncert, socratic, trace
 from .. import tutor as v1
 from . import planner, policy, responder, state as state_mod
 from .policy import Move
@@ -33,6 +35,12 @@ def enabled() -> bool:
     return os.getenv("TUTOR_VERSION", "v1").strip().lower() == "v2"
 
 
+def router_enabled() -> bool:
+    """V2_TFIDF_ROUTER=on runs the TF-IDF intent router before the planner. Off by default: its labels were not
+    reliable enough, so the planner reads every message itself (it can still redirect answer requests)."""
+    return os.getenv("V2_TFIDF_ROUTER", "off").strip().lower() in ("on", "1", "true", "yes")
+
+
 def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool = False,
                    selected_concept: str | None = None, *, topic_heading: str | None = None,
                    topic_chapter: dict | None = None, graph_concept: str | None = None,
@@ -42,19 +50,21 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
                                  topic_chapter=topic_chapter, graph_concept=graph_concept, resume=resume)
     text = text.strip()
     st = State() if new_topic else state_mod.load(session)
-    old_heading = st.topic.heading if st.topic else None
+    offered, st.offered = st.offered, None                 # a "Do you mean ...?" is answered now or dropped
     trace.emit("version", "Tutor v2", f"planner: {planner.model_name()}, replies: {socratic.GROUNDED_MODEL}")
 
     move = _side_panel(db, session, st, text, topic_heading, topic_chapter, graph_concept, resume)
     intent = scope = None
-    if move is None:
+    if move is None and router_enabled():
         intent, scope = guardrails.classify_input(db, session, text, None)
         move = _guard(intent)
+    if move is None:
+        move = _offered_reply(st, offered, text)
     if move is None:
         gathered = policy.gather(db, session, st, text, router_intent=intent, router_scope=scope)
         move = policy.apply(db, session, st, planner.plan(gathered.inp, session.id), gathered)
     reply = responder.respond(st, move, text)
-    _save(db, session, st, text, reply, old_heading)
+    _save(db, session, st, text, reply)
     return reply
 
 
@@ -107,6 +117,24 @@ def _resume(db: Session, session: SessionRow, st: State) -> Move:
                 brief="The learner is back after a break. Recap the idea in two sentences.")
 
 
+def _offered_reply(st: State, offered: Topic | None, text: str) -> Move | None:
+    """The reply to "Do you mean ...?" (`offered`, from State.offered set by policy.apply). Yes opens the topic, no
+    asks which one; anything else goes to the planner as a new message."""
+    if offered is None:
+        return None
+    if v1.DECLINE.fullmatch(text):
+        return Move(Action.ASK, fixed="Okay. Which topic do you mean? You can name the chapter or the topic.")
+    if v1.AGREE.fullmatch(text) or socratic.choose_option(text, st.last_reply, [offered.title]) == 1:
+        passage = policy.passage_of(offered)
+        if passage is None:
+            return Move(Action.ASK, fixed="I couldn't open that topic right now. Pick a topic from the chapter list.")
+        st.open_topic(offered)
+        trace.emit("lesson", "Match confidence", f"the learner confirmed “{offered.title}”")
+        return Move(Action.EXPLAIN, passage=passage, mode="explain",
+                    brief="The learner confirmed this topic. Introduce it in two or three plain sentences.")
+    return None
+
+
 def _guard(intent: str) -> Move | None:
     """A confident answer request from our TF-IDF router is redirected without a planner call. Everything else,
     including abuse and off-course messages, is read by the planner, which can only redirect those three."""
@@ -119,7 +147,7 @@ def _guard(intent: str) -> Move | None:
 
 # After the reply
 
-def _save(db: Session, session: SessionRow, st: State, text: str, reply: TutorReply, old_heading: str | None) -> None:
+def _save(db: Session, session: SessionRow, st: State, text: str, reply: TutorReply) -> None:
     state_mod.save(session, st)
     trace.emit("reply", "Reply ready", _ACTION_WORDS.get(reply.action, reply.action.value))
     db.add_all([TurnRow(session_id=session.id, role="learner", text=text),
@@ -132,7 +160,3 @@ def _save(db: Session, session: SessionRow, st: State, text: str, reply: TutorRe
         db.add(saved)
     saved.session_id, saved.topic = session.id, st.topic.model_dump(mode="json")
     saved.stack = [t.model_dump(mode="json") for t in st.stack]
-    job = memory.capture_job(db, session, st.topic.heading, st.asked.question if st.asked else st.topic.title,
-                             topic_changed=bool(old_heading and old_heading != st.topic.heading))
-    if job:
-        db.info.setdefault(v1.PENDING_JUDGEMENTS, []).append(job)   # run after commit by v1.judge_and_record

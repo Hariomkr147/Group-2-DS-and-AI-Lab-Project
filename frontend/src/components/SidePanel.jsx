@@ -79,7 +79,8 @@ function Mastery({ mastery, error, onRetry, selection }) {
             <span><strong>{percent(subject.mastery)}</strong>{subject.mastered && <span className="mastered"> ✓ mastered</span>}</span>
           </summary>
           <MasteryMeter value={subject.mastery} threshold={subject.mastery_threshold} label={name} />
-          <p className="muted">{subject.correct} of {subject.answers} checked answers right · mastered at {percent(subject.mastery_threshold)}</p>
+          <p className="muted">{subject.chapters_practised} of {subject.chapters_total} chapters practised · {subject.chapters_mastered} mastered</p>
+          <p className="muted">{subject.correct} of {subject.answers} checked answers right · each chapter mastered at {percent(subject.mastery_threshold)}</p>
           <ul className="readiness">{subject.chapters.map((chapter) => <li key={chapter.concept_id}>
             <span>Ch {chapter.chapter} {chapter.title}</span>
             <span title={`Mastered at ${percent(chapter.mastery_threshold)}, ${SOURCE[chapter.source]}`}>
@@ -89,7 +90,7 @@ function Mastery({ mastery, error, onRetry, selection }) {
         </details>
       </li>;
     })}</ul>
-    <p className="muted">Maths chapters linked to a trained skill use AKT knowledge tracing; the rest, and all of science, use the share of answers right.</p>
+    <p className="muted">A subject’s percentage is the average over all its chapters, with chapters you haven’t practised counting as 0; it is marked mastered once every chapter is. Maths chapters linked to a trained skill use AKT knowledge tracing; the rest, and all of science, use the share of answers right.</p>
   </div>;
 }
 

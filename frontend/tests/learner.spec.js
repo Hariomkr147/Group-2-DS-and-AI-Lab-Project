@@ -148,8 +148,10 @@ test('shows mastery per subject and chapter against each threshold', async ({ pa
     mastery_threshold: 0.7, mastered, source, answers: 3, correct: 2 });
   await page.route('**/learners/*/mastery', (route) => route.fulfill({ json: { learner_id: 'browser-tester', course_id: 'ncert', subjects: [
     { grade: 7, subject: 'maths', mastery: 0.82, mastery_threshold: 0.7, mastered: true, source: 'akt', answers: 3, correct: 3,
+      chapters_total: 1, chapters_practised: 1, chapters_mastered: 1,
       chapters: [{ ...chapter(8, 'Working with Fractions', 0.82, true, 'akt'), concept_id: '7-maths-gegp1-8', book_code: 'gegp1' }] },
-    { grade: 10, subject: 'science', mastery: 0.55, mastery_threshold: 0.7, mastered: false, source: 'accuracy', answers: 6, correct: 4,
+    { grade: 10, subject: 'science', mastery: 0.08, mastery_threshold: 0.7, mastered: false, source: 'accuracy', answers: 6, correct: 4,
+      chapters_total: 13, chapters_practised: 2, chapters_mastered: 0,
       chapters: [chapter(11, 'Electricity', 0.6, false), chapter(12, 'Magnetic Effects', 0.5, false)] },
   ] } }));
   await signIn(page);
@@ -161,10 +163,11 @@ test('shows mastery per subject and chapter against each threshold', async ({ pa
   const maths = panel.locator('li').filter({ hasText: 'Class 7 Maths' }).first();
   const science = panel.locator('li').filter({ hasText: 'Class 10 Science' }).first();
   await expect(maths.locator('summary')).toContainText('82% ✓ mastered');
-  await expect(science.locator('summary')).toContainText('55%');
+  await expect(science.locator('summary')).toContainText('8%');
   await expect(science.locator('summary')).not.toContainText('mastered');
   await expect(science.getByText('Ch 11 Electricity')).toBeVisible();          // the open lesson's subject is expanded
   await expect(maths.getByText('Ch 8 Working with Fractions')).toBeHidden();   // others start collapsed
-  await expect(science.getByRole('img', { name: 'Class 10 Science: 55% mastery, 70% needed' })).toBeVisible();
-  await expect(science).toContainText('4 of 6 checked answers right · mastered at 70%');
+  await expect(science.getByRole('img', { name: 'Class 10 Science: 8% mastery, 70% needed' })).toBeVisible();
+  await expect(science).toContainText('2 of 13 chapters practised · 0 mastered');
+  await expect(science).toContainText('4 of 6 checked answers right · each chapter mastered at 70%');
 });

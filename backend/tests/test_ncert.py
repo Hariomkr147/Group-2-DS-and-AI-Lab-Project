@@ -44,6 +44,60 @@ def test_extractive_reply_says_why_the_model_was_not_used(monkeypatch):
     assert mode == "extractive" and why.endswith("because the model's draft told the student to look it up in the book")
 
 
+def _topic(*texts):
+    """A whole topic as topic_passage returns it: joined text plus its chunks."""
+    chunks = [{"passage_id": f"c{n}", "physical_page": 10 + n, "content": t} for n, t in enumerate(texts)]
+    return {**_passage(), "passage_id": "c0", "content": "\n\n".join(texts), "chunks": chunks}
+
+
+def test_focus_keeps_every_chunk_over_the_cutoff_whole_in_page_order(monkeypatch):
+    topic = _topic("Opening activity. " + "a" * 3000, "Ohm's law relates current. " + "b" * 3000,
+                   "Resistance depends on length. " + "c" * 3000, "Mixed numbers explained. " + "d" * 3000,
+                   "Exercise 7.2 " + "e" * 3000)
+    monkeypatch.setattr(ncert, "_chunk_scores",
+                        lambda passage, query: {"c0": 0.40, "c1": 0.58, "c2": 0.56, "c3": 0.71, "c4": 0.30})
+    focused, how = ncert.focus(topic, "what is a mixed number")
+    assert [c["passage_id"] for c in focused["chunks"]] == ["c1", "c2", "c3"]    # all >= 0.55, page order
+    assert focused["content"] == "\n\n".join(topic["chunks"][i]["content"] for i in (1, 2, 3))   # whole, no cut
+    assert focused["passage_id"] == "c0" and focused["heading"] == topic["heading"]   # the topic's id and link stay
+    assert how.startswith("3 of 5 parts")
+    monkeypatch.setenv("NCERT_EVIDENCE_MIN_SCORE", "0.9")                        # nothing over it: the best stays
+    assert [c["passage_id"] for c in ncert.focus(topic, "mixed number")[0]["chunks"]] == ["c3"]
+
+
+def test_focus_keeps_the_whole_topic_for_a_vague_message_or_a_broad_one(monkeypatch):
+    topic = _topic("Opening activity. " + "a" * 3000, "Ohm's law. " + "b" * 3000, "Resistance. " + "c" * 3000)
+    monkeypatch.setattr(ncert, "_chunk_scores", lambda passage, query: {"c0": 0.1, "c1": 0.2, "c2": 0.3})
+    assert ncert.focus(topic, "ok")[0] is topic and "no part matched" in ncert.focus(topic, "ok")[1]
+    monkeypatch.setattr(ncert, "_chunk_scores", lambda passage, query: {"c0": 0.6, "c1": 0.62, "c2": 0.7})
+    assert ncert.focus(topic, "explain this topic")[0] is topic                  # all match: the whole topic
+
+    def down(passage, query):
+        raise HTTPException(503, "down")
+    monkeypatch.setattr(ncert, "_chunk_scores", down)
+    focused, how = ncert.focus(topic, "explain resistance")
+    assert focused is topic and "encoder was unavailable" in how
+    assert ncert.focus(_passage(), "anything") == (_passage(), "")               # one chunk: unchanged
+
+
+def test_grounded_sends_the_focused_chunks_to_the_model(monkeypatch):
+    topic = _topic("Opening activity. " + "a" * 1500, "Electric current is the flow of charge. " + "b" * 1500)
+    monkeypatch.setattr(ncert, "_chunk_scores", lambda passage, query: {"c0": 0.3, "c1": 0.7})
+    sent = []
+    monkeypatch.setattr(socratic, "_hosted", lambda q, c, evidence, m: sent.append(evidence) or "Charge moves along a wire. What moves?")
+    socratic.grounded("what is electric current", "Electric current", topic)
+    assert sent[0] == "Electric current is the flow of charge. " + "b" * 1500    # not the opening; sent whole
+
+
+def test_an_input_over_the_model_limit_is_not_sent_and_falls_back(monkeypatch):
+    monkeypatch.setenv("NCERT_MODEL_URL", "https://model.example")
+    monkeypatch.setenv("NCERT_MODEL_API_KEY", "key")
+    monkeypatch.setenv("NCERT_MODEL_MAX_INPUT_TOKENS", "1000")
+    monkeypatch.setattr(socratic, "build_opener", lambda *a: pytest.fail("the model must not be called"))
+    reply, mode, why = socratic.grounded("explain", "x" * 4000, _passage())
+    assert mode == "extractive" and "over the model input limit of 1000" in why
+
+
 def test_hosted_explanation_is_not_given_a_tacked_on_question(monkeypatch):
     monkeypatch.setattr(socratic, "_hosted", lambda *args: "Think about charge flowing through a wire.")
     reply, mode, _ = socratic.grounded("Explain that.", "Electric current", _passage())

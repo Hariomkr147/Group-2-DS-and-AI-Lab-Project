@@ -6,8 +6,11 @@ Per turn, around the planner:
     move = apply(db, session, st, p, gathered)                    # changes `st`; the caller saves it
 
 Rules kept in code, whatever the plan says:
-- Topic options are passages in the session's class and subject at or above ncert.MIN_SCORE. With none, a request
-  to switch gets the topic menu rather than a guess.
+- Topic options are passages in the session's class and subject that ncert.band does not reject; with none, the
+  same subject in every class (unscoped, so band is stricter). With none there either, a request to switch gets
+  the topic menu rather than a guess. A study question with no topic open and no option
+  is taught without a passage (_unsourced): no topic opens and no answer is recorded. Teaching an option the band marks "confirm" asks
+  "Do you mean ...?" first (State.offered); the reply is read in tutor.py before the next plan.
 - Prerequisite options come from the learning graph only. V2_EMBEDDING_PREREQUISITES=1 also allows v1's
   nearest-in-meaning fallback.
 - A number answer to a number key is judged in code; otherwise the planner's judgement is used. Each judged
@@ -86,6 +89,9 @@ class Move:
     hidden: tuple[str, ...] = ()    # answers the reply must not show
     judgement: str | None = None
     misconception: str | None = None
+    goal: str = ""                  # a [v2.goals] key in place of the mode's own, e.g. "ask"
+    fallback: str | None = None     # sent instead when the reply model is down or its draft is rejected
+    evidence: str = ""              # the open topic's text, for a lead-in before fixed text (goal "lead_in")
 
 
 # Gather
@@ -106,30 +112,81 @@ def gather(db: Session, session: SessionRow, st: State, text: str, router_intent
 
 
 def passage_of(topic: Topic) -> dict | None:
-    """The whole topic (all its chunks), else the one chunk we stored. None when the corpus is unavailable."""
+    """The whole topic (all its chunks), else the one chunk we stored; for a comparison, the chunk each side's
+    search found, one part per side. None when the corpus is unavailable."""
     try:
+        if topic.compare_with:
+            rows = [ncert.cited_passage(t.chapter, t.passage_id) for t in (topic, topic.compare_with)]
+            return ncert.comparison_passage(rows) if all(rows) else None
         return (ncert.topic_passage(topic.chapter, topic.heading)
                 or ncert.cited_passage(topic.chapter, topic.passage_id))
     except HTTPException:
         return None
 
 
+def _comparison_option(text: str, filters: dict) -> Option | None:
+    """For "A vs B": one search per side (ncert.rank_sides), offered as one topic holding both sides. None for
+    any other message, or when a side has no match band() would open without asking."""
+    sides = ncert.comparison_sides(text)
+    if not sides:
+        return None
+    try:
+        rows = ncert.rank_sides(sides, filters)
+    except HTTPException:
+        return None
+    trace.emit("retrieval", "Comparison search", " · ".join(
+        f"{side}: {ncert.topic_title(row['heading'])} (score {row['score']:.2f})" for side, row in zip(sides, rows))
+        if rows else f"searched “{sides[0]}” and “{sides[1]}” separately; no confident match for both")
+    if not rows:
+        return None
+    topic = Topic.from_passage(rows[0])
+    if rows[1]["passage_id"] != rows[0]["passage_id"]:      # else one passage states both sides
+        topic.compare_with = Topic.from_passage(rows[1])
+    excerpt = " | ".join(f"{ncert.topic_title(r['heading'])}: {_excerpt(r)[:planner.OPTION_CHARS // 2]}" for r in rows)
+    return Option(kind="topic", topic=topic, excerpt=excerpt[:planner.OPTION_CHARS])
+
+
 def _topic_options(text: str, scope: dict, st: State) -> list[Option]:
     filters = {k: scope[k] for k in ("grade", "subject") if scope.get(k)}
+    compared = _comparison_option(text, filters)
     try:
         rows = ncert.rank(text, filters, limit=TOPIC_OPTIONS * 2)
     except HTTPException:
-        return []
+        return [compared] if compared else []
     seen, options = {st.topic.heading} if st.topic else set(), []
-    rows = sorted(rows, key=lambda r: bool(_CHAPTER_PAGE.match(r["heading"])))   # sections first; stable otherwise
-    for row in rows:
-        if row["score"] < ncert.MIN_SCORE or row["heading"] in seen or _EXERCISE_HEADING.match(row["heading"]):
+    if compared and compared.topic != st.topic:               # first: the rule planner teaches the first topic
+        options.append(compared)
+        seen.add(compared.topic.heading)
+    found = _add_topics(options, seen, rows, ncert.scoped(filters))
+    if not found and "grade" in filters:
+        # Nothing in the chosen class: the same subject in every class (a basic question may be taught earlier).
+        # Unscoped, so ncert.band is stricter and a middling match asks "Do you mean ...?" before opening.
+        wider = {k: v for k, v in filters.items() if k != "grade"}
+        try:
+            rows = ncert.rank(text, wider, limit=TOPIC_OPTIONS * 2)
+        except HTTPException:
+            rows = []
+        found = _add_topics(options, seen, rows, ncert.scoped(wider))
+        trace.emit("retrieval", "Wider search", f"nothing in Class {filters['grade']}, so every class of "
+                   f"{filters.get('subject') or 'every subject'}: {found} topic{'s' if found != 1 else ''} found")
+    return options
+
+
+def _add_topics(options: list[Option], seen: set[str], rows: list[dict], is_scoped: bool) -> int:
+    """Add the rows ncert.band does not reject, sections before chapter title pages, up to TOPIC_OPTIONS options.
+    Returns how many were added."""
+    added = 0
+    for row in sorted(rows, key=lambda r: bool(_CHAPTER_PAGE.match(r["heading"]))):   # sections first; stable
+        if len(options) >= TOPIC_OPTIONS:
+            break
+        fit = ncert.band(row["score"], is_scoped)
+        if fit == "none" or row["heading"] in seen or _EXERCISE_HEADING.match(row["heading"]):
             continue
         seen.add(row["heading"])
-        options.append(Option(kind="topic", topic=Topic.from_passage(row), excerpt=_excerpt(row)))
-        if len(options) == TOPIC_OPTIONS:
-            break
-    return options
+        options.append(Option(kind="topic", topic=Topic.from_passage(row), excerpt=_excerpt(row),
+                              confirm=fit == "confirm"))
+        added += 1
+    return added
 
 
 def _prerequisite_rows(st: State, passage: dict) -> list[dict]:
@@ -156,26 +213,70 @@ def apply(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered) -> 
         reply, label = REDIRECTS[p.intent]
         return Move(Action.REDIRECT, label, fixed=reply)
     if p.move == "show_menu":
-        return Move(Action.ASK, fixed=_menu(state_mod.scope(session), st))
+        return _lead_in(st, p, g, _menu(state_mod.scope(session), st), "lists topics to choose from")
     if p.move == "clarify":
         about = f" about “{st.topic.title}”" if st.topic else ""
-        return Move(Action.ASK, fixed=f"Do you want me to explain{about} again, give you a hint, or try a question?")
+        return _lead_in(st, p, g, f"Do you want me to explain{about} again, give you a hint, or try a question?",
+                        "asks whether they want an explanation, a hint or a question")
     if p.move == "return":
         st.go_back(p.to_main)
         return _teach(st, "Back to “{title}”. ", "The learner finished the earlier idea and is back on this topic. "
                       "Link the earlier idea to this one in one sentence, then continue.", Action.ADVANCE, p)
     if p.move == "teach":
         chosen = p.chosen(g.inp)
+        if chosen is not None and chosen.topic != st.topic and chosen.kind == "topic" and chosen.confirm:
+            st.offered = chosen.topic                         # middling match: the learner confirms it first
+            trace.emit("retrieval", "Match confidence", f"asking before opening “{chosen.topic.title}”")
+            return Move(Action.ASK, fixed=confirm_question(chosen.topic))
+        if chosen is None and st.topic is None:            # a study question no textbook section matched
+            return _unsourced(p)
         if chosen is not None and chosen.topic != st.topic:
             st.open_topic(chosen.topic)
         return _teach(st, "", _TEACH_BRIEF.get(p.intent, _TEACH_DEFAULT), Action.EXPLAIN, p)
     if p.move == "ask":
-        st.ask(p.next_question, p.expected_answer)
-        return Move(Action.PROBE, passage=g.passage, fixed=f"Let's try one: {p.next_question}")
+        return _ask(st, p, g)
     if p.move == "step_back":
         return (_step_back(db, session, st, p, g, _trigger(st))
                 or _hint(st, p, g, "Stepping back is not needed yet: give one small clue on this topic instead."))
     return _hint(st, p, g)
+
+
+def _safe_note(p: Plan, st: State) -> str:
+    """The planner's reason, for the reply model, unless it names an answer key."""
+    keys = [k for k in (p.expected_answer, st.asked.expected_answer if st.asked else None) if k]
+    return p.reason if p.reason and not any(guardrails.leaks_answer(p.reason, k) for k in keys) else ""
+
+
+def _lead_in(st: State, p: Plan, g: Gathered, then: str, does: str) -> Move:
+    """Fixed text (the topic menu, the clarify question), after a short reply to what the learner said ("Thank
+    you! ...") written by the reply model (responder.lead_in). The fixed text is sent unchanged, alone if the
+    model is down or its draft is rejected."""
+    note = _safe_note(p, st)
+    return Move(Action.ASK, fixed=then, goal="lead_in",
+                brief=f"Respond to the learner's message; the app then {does}." + (f" Planner's note: {note}" if note else ""),
+                hidden=(st.asked.expected_answer,) if st.asked else (),
+                evidence=ncert.passage_text(g.passage) if g.passage else "")
+
+
+def _ask(st: State, p: Plan, g: Gathered) -> Move:
+    """A planned question, after a short reply to what the learner said ("Thank you! ..."), written by the reply
+    model; code adds the question word for word. The planner's reason guides that reply unless it names an
+    answer key. Asking the pending question again keeps its count of wrong answers (the step-back trigger)."""
+    same = st.asked and " ".join(st.asked.question.casefold().split()) == " ".join(p.next_question.casefold().split())
+    if not same:
+        st.ask(p.next_question, p.expected_answer)
+    keys = [k for k in (p.expected_answer, st.asked.expected_answer) if k]
+    note = _safe_note(p, st)
+    brief =("Respond to the learner's message, then lead into a question." + (f" Planner's note: {note}" if note else ""))
+    if g.passage is None:
+        return Move(Action.PROBE, fixed=f"Let's try one: {st.asked.question}")
+    return Move(Action.PROBE, passage=g.passage, mode="explain", goal="ask", brief=brief, question=st.asked.question,
+                hidden=tuple(keys), fallback="Let's try one.")
+
+
+def confirm_question(topic: Topic) -> str:
+    return (f"Do you mean “{topic.title}” from Class {topic.chapter.get('grade')} {topic.chapter.get('subject')}? "
+            "Say yes, or tell me the topic you mean.")
 
 
 def _teach(st: State, lead: str, brief: str, action: Action, p: Plan) -> Move:
@@ -186,6 +287,19 @@ def _teach(st: State, lead: str, brief: str, action: Action, p: Plan) -> Move:
         st.ask(p.next_question, p.expected_answer)
     return Move(action, passage=passage, mode="explain", brief=brief, lead=lead.format(title=st.topic.title),
                 question=p.next_question if st.asked else None)
+
+
+UNSOURCED_FALLBACK = ("Let's work this out together. Which idea do you think this question uses, and what would you "
+                      "try first? You can also pick a topic to study.")
+
+
+def _unsourced(p: Plan) -> Move:
+    """Teach with no textbook passage: no topic is open and no section matched the question. The reply model
+    explains from general school knowledge and leads the learner to the result without stating it; no topic opens
+    and no question is tracked (there is no topic to record an answer on)."""
+    note = _safe_note(p, State())
+    brief = _TEACH_BRIEF.get(p.intent, _TEACH_DEFAULT) + (f" Planner's note: {note}" if note else "")
+    return Move(Action.EXPLAIN, mode="explain", goal="unsourced", brief=brief, fallback=UNSOURCED_FALLBACK)
 
 
 def _hint(st: State, p: Plan, g: Gathered, brief: str = "") -> Move:

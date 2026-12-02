@@ -37,17 +37,14 @@ from . import guardrails, learner_model, llm, ncert
 
 log = logging.getLogger(__name__)
 
+# The reply writer gets these whole, never cut: its model takes far more than they add up to. The one size guard is
+# on the whole model input, in socratic._hosted.
 SHORT_TERM_TURNS = 6        # learner and tutor turns together: the last three exchanges
-LEARNER_CHARS = 160         # a learner turn keeps its start
-TUTOR_CHARS = 400           # a tutor turn keeps its end, where its question is
-SHORT_TERM_CHARS = 1100     # whole recent-chat block; the oldest turns go first
-LONG_TERM_CHARS = 360       # whole facts summary; the least useful facts go first
 VISITED_LIMIT = 8           # topics remembered per session
 
 CAPTURE_EVERY = 3           # learner turns between captures (and once more when the topic changes)
 CAPTURE_TURNS = 6           # turns the model reads per capture: the last three exchanges
 NOTES_SHOWN = 6             # newest active notes sent to the reply writer
-NOTES_CHARS = 420
 QUOTE_MIN, QUOTE_MAX, NOTE_MAX = 8, 200, 160
 KINDS = {"misconception": "learner", "open_question": "learner", "example_used": "tutor", "explained": "tutor"}
 _KIND_WORDS = {"misconception": "Misconception", "open_question": "Asked, not yet answered",
@@ -69,14 +66,9 @@ def enabled() -> bool:
     return mode() != "off"
 
 
-def _clip_start(text: str, limit: int) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
-
-
-def _clip_end(text: str, limit: int) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= limit else "…" + text[-(limit - 1):].lstrip()
+def _one_line(text: str) -> str:
+    """The turn on one line (pack() reads the chat block line by line), with nothing cut."""
+    return " ".join(text.split())
 
 
 def _plain(text: str) -> str:
@@ -88,14 +80,11 @@ def _plain(text: str) -> str:
 # ---- short-term memory ----
 
 def short_term(db: Session, session_id: str) -> tuple[str, int]:
-    """The last turns of this session as "Student: ..." / "Tutor: ..." lines, oldest first, and how many turns
-    were kept. The current message is not saved yet, so it is never among them."""
+    """The last SHORT_TERM_TURNS turns of this session, whole, as "Student: ..." / "Tutor: ..." lines, oldest first,
+    and how many. The current message is not saved yet, so it is never among them."""
     rows = db.execute(select(TurnRow.role, TurnRow.text).where(TurnRow.session_id == session_id)
                       .order_by(TurnRow.id.desc()).limit(SHORT_TERM_TURNS)).all()
-    lines = [f"Student: {_clip_start(text, LEARNER_CHARS)}" if role == "learner"
-             else f"Tutor: {_clip_end(text, TUTOR_CHARS)}" for role, text in reversed(rows)]
-    while lines and sum(len(line) + 1 for line in lines) > SHORT_TERM_CHARS:
-        lines.pop(0)
+    lines = [f"{'Student' if role == 'learner' else 'Tutor'}: {_one_line(text)}" for role, text in reversed(rows)]
     return "\n".join(lines), len(lines)
 
 
@@ -108,17 +97,18 @@ def visited(topics: list[str], heading: str) -> list[str]:
 
 
 def long_term(db: Session, session: SessionRow, state: dict, concept: str, grade: int, subject: str,
-              heading: str) -> str:
-    """A few plain sentences on the learner's progress, most useful first, within LONG_TERM_CHARS.
-    Empty when there is nothing to say yet."""
+              heading: str, stack: list | None = None) -> str:
+    """A few plain sentences on the learner's progress, most useful first. Empty when there is nothing to say yet. `stack` is the detour stack after this turn's move (tutor v2 changes it
+    before the session column is written); None reads session.stack."""
     facts = []
+    stack = session.stack if stack is None else stack
     wrong = learner_model.wrong_in_a_row(db, session.id, concept, state.get("answer_mark", 0))
     if wrong:
         facts.append(f"Their last {wrong} answer{'s' if wrong > 1 else ''} on this topic {'were' if wrong > 1 else 'was'} not right.")
     if state.get("stuck"):
         facts.append(f"Help requests in a row on this topic: {state['stuck']}.")
-    if session.stack:
-        facts.append(f"We stepped back here from “{ncert.topic_title(session.stack[-1]['heading'])}” "
+    if stack:
+        facts.append(f"We stepped back here from “{ncert.topic_title(stack[-1]['heading'])}” "
                      "to cover this first.")
     mine = [ok for c, ok in learner_model.history(db, session.learner_id, session.course_id) if c == concept]
     if mine:
@@ -129,12 +119,43 @@ def long_term(db: Session, session: SessionRow, state: dict, concept: str, grade
     earlier = [ncert.topic_title(t) for t in state.get("visited", []) if t != heading]
     if earlier:
         facts.append("Topics covered earlier this session: " + ", ".join(f"“{t}”" for t in earlier[-4:]) + ".")
-    summary = ""
-    for fact in facts:
-        if len(summary) + len(fact) + 1 > LONG_TERM_CHARS:
-            continue
-        summary = f"{summary} {fact}".strip()
-    return summary
+    return " ".join(facts)
+
+
+# ---- what the reply writer sees ----
+
+def recall(db: Session, session: SessionRow, state: dict, concept: str, grade: int, subject: str, heading: str,
+           topic_heading: str, *, recent: bool, stack: list | None = None) -> dict:
+    """The memory for one reply: the facts summary, the checked notes (TUTOR_MEMORY=full) and, when `recent`, the
+    last turns. Empty strings when memory is off. Pass the result to pack()."""
+    if not enabled():
+        return {"summary": "", "notes": "", "recent": ""}
+    return {"summary": long_term(db, session, state, concept, grade, subject, heading, stack=stack),
+            "notes": notes(db, session.learner_id, session.course_id, session.id, topic_heading)[0]
+            if mode() == "full" else "",
+            "recent": short_term(db, session.id)[0] if recent else ""}
+
+
+def pack(head: str, summary: str = "", notes: str = "", recent: str = "") -> tuple[str, int, int, bool]:
+    """`head` (topic, plan, exercise) followed by the whole memory, and what it holds: recent turns, notes, whether
+    a summary. The recent chat goes last, next to the student's message. Nothing is cut."""
+    parts = [head]
+    if summary:
+        parts.append(f"Learner so far: {summary}")
+    if notes:
+        parts.append(f"Notes from earlier chat (checked against it):\n{notes}")
+    if recent:
+        parts.append(f"Recent chat, oldest first:\n{recent}")
+    return "\n".join(parts), len(recent.splitlines()), len(notes.splitlines()), bool(summary)
+
+
+def describe(turns: int, notes_kept: int, summary: bool) -> str:
+    """The trace line for what the reply writer remembers."""
+    return ", ".join(part for part in (
+        f"last {turns} turns" if turns else "",
+        "a summary of your progress" if summary else "",
+        f"{notes_kept} checked note{'s' if notes_kept > 1 else ''} from earlier" if notes_kept else "") if part
+    ) or "nothing to remember yet"
 
 
 # ---- long-term memory: notes the model proposes and code checks ----
@@ -276,10 +297,5 @@ def notes(db: Session, learner_id: str, course_id: str, session_id: str, heading
         MemoryItemRow.rejected.is_(None), MemoryItemRow.active).order_by(MemoryItemRow.id.desc()).limit(40)).all()
     rows = [r for r in rows if r.kind != "open_question" or r.session_id == session_id]
     rows.sort(key=lambda r: r.heading != heading)             # stable: newest first within each group
-    lines = []
-    for r in rows[:NOTES_SHOWN]:
-        line = f"- {_KIND_WORDS.get(r.kind, r.kind)}: {r.note}"
-        if sum(len(x) + 1 for x in lines) + len(line) > NOTES_CHARS:
-            break
-        lines.append(line)
+    lines = [f"- {_KIND_WORDS.get(r.kind, r.kind)}: {_one_line(r.note)}" for r in rows[:NOTES_SHOWN]]
     return "\n".join(lines), len(lines)

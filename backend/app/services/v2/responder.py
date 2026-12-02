@@ -12,6 +12,8 @@ this (for example, a step back the learner did not ask for), and adds these guar
   4. A question with an answer key ends the reply word for word, in place of Qwen's own closing question, so the
      next answer is judged against the question the learner actually saw.
   5. The code-written lead (the verdict, a step back) goes first.
+  6. A move with a fallback (an "ask": a short reply to the learner, then the question) sends that fallback
+     instead of a textbook sentence when the model is down or its draft is rejected.
 """
 import re
 
@@ -37,6 +39,9 @@ def respond(st: State, move: Move, text: str) -> TutorReply:
     generation = None
     if move.fixed is not None:
         reply = move.fixed
+        lead = lead_in(st, move, text) if move.goal == "lead_in" else ""
+        if lead:
+            reply, generation = f"{lead}\n\n{reply}", "hosted"
     else:
         body, generation = _written(st, move, text)
         reply = move.lead + body
@@ -53,19 +58,46 @@ def respond(st: State, move: Move, text: str) -> TutorReply:
         generation=generation, misconception=move.misconception)
 
 
+def _unsourced(move: Move, text: str) -> tuple[str, str | None]:
+    """A reply with no textbook passage (policy._unsourced). Guarded like a lead-in: no result of the learner's
+    problem, no filler opener and at least one statement; otherwise the move's fixed fallback is sent."""
+    trace.emit("generation", f"Writing the reply ({socratic.GROUNDED_MODEL})",
+               "an explanation without a textbook passage: no section matched")
+    reply, why = socratic.converse(text, f"Topic: none open\nTutor plan: {move.brief}", _GOALS["unsourced_passage"],
+                                   _SYSTEM.format(goal=_GOALS[move.goal]))
+    kept = without_filler(reply or "")
+    if kept and guardrails.leaks_result(kept, text):
+        kept, why = "", "the draft stated the result"
+    elif kept and not re.search(r"[.!](?:\s|$)", kept.split("?", 1)[0]):
+        kept, why = "", "the draft only asked a question"
+    elif reply and not kept:
+        why = "the draft had nothing to keep"
+    if not kept:
+        trace.emit("generation", "Reply ready", f"{why}, so a fixed reply was sent")
+        return move.fallback, None
+    trace.emit("generation", "Reply ready", "written by our fine-tuned Qwen, without a textbook passage")
+    return kept, "hosted"
+
+
 def _written(st: State, move: Move, text: str) -> tuple[str, str]:
+    if move.passage is None:
+        return _unsourced(move, text)
     title = st.topic.title if st.topic else ncert.topic_title(move.passage["heading"])
     context = f"Topic: {title}\nTutor plan: {move.brief}"
+    if st.topic and st.topic.compare_with:
+        context += "\nThis is a comparison: the passage has one part per side. Say how the two differ."
     if st.asked and not move.question:
         context += f"\nQuestion on screen: {st.asked.question}"
     trace.emit("generation", f"Writing the reply ({socratic.GROUNDED_MODEL})",
                f"{_MODE_WORDS.get(move.mode, move.mode)}, grounded in “{title}”")
+    # The part of the topic to read: what the learner said, and the question they are working on, if any.
+    focus_query = "\n".join(part for part in (st.asked.question if st.asked else "", text) if part)
     reply, generation, why = socratic.grounded(text, context, move.passage, mode=move.mode,
-                                               previous_reply=st.last_reply,
-                                               system=_SYSTEM.format(goal=_GOALS[move.mode]))
+                                               previous_reply=st.last_reply, focus_query=focus_query,
+                                               system=_SYSTEM.format(goal=_GOALS[move.goal or move.mode]))
     if generation == "hosted":
         kept = without_filler(reply)
-        if move.mode == "explain" and not teaches(kept):
+        if move.mode == "explain" and not move.goal and not teaches(kept):
             reply, generation = _from_passage(move.passage), "extractive"
             why = "the draft only asked a question, so sentences from the textbook passage were used"
         else:
@@ -77,9 +109,33 @@ def _written(st: State, move: Move, text: str) -> tuple[str, str]:
         if kept != reply:
             trace.emit("output_check", "Output guardrail", "praise for a wrong answer was removed")
         reply = kept or _clue(title)
+    if move.fallback is not None and generation != "hosted":
+        reply, why = move.fallback, f"{why or 'the model did not write the reply'}, so a fixed lead-in was used"
     trace.emit("generation", "Reply ready", why or ("written by our fine-tuned Qwen from the textbook passage"
                                                     if generation == "hosted" else "taken from the textbook passage"))
     return reply, generation
+
+
+LEAD_SENTENCES = 2
+
+
+def lead_in(st: State, move: Move, text: str) -> str:
+    """One or two sentences answering the learner's message ("Thank you, that's kind of you!") before fixed text,
+    or "" to send the fixed text alone. Kept: statements only (the fixed text asks the question), no filler
+    opener, no answer to the pending question and no result of a problem in the message."""
+    title = st.topic.title if st.topic else "none open yet"
+    trace.emit("generation", f"Writing the reply ({socratic.GROUNDED_MODEL})", "a short reply to your message")
+    reply, why = socratic.converse(text, f"Topic: {title}\nTutor plan: {move.brief}", move.evidence,
+                                   _SYSTEM.format(goal=_GOALS["lead_in"]))
+    kept = [s for s in _SENTENCE.split(without_filler(reply or "")) if s.strip() and "?" not in s]
+    lead = " ".join(kept[:LEAD_SENTENCES]).strip()
+    if lead and (any(shows(lead, key) for key in move.hidden) or guardrails.leaks_result(lead, text)):
+        lead, why = "", "the draft showed an answer"
+    elif reply and not lead:
+        why = "the draft had no statement to keep"
+    trace.emit("generation", "Reply ready", "written by our fine-tuned Qwen" if lead
+               else f"{why}, so the fixed text was sent alone")
+    return lead
 
 
 def shows(reply: str, answer: str) -> bool:

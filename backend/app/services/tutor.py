@@ -507,33 +507,25 @@ def _ncert_reply(db: Session, session: SessionRow, text: str, passage: dict, con
     selected = ncert.chapter_of(passage)
     chapter = selected.model_dump()
     concept = ncert.concept_id(passage)
-    model_context = f"Class {selected.grade} {selected.subject}. Topic: {ncert.topic_title(passage['heading'])}."
+    sides = passage.get("sides") or []
+    model_context = (f"Comparison of {' and '.join(ncert.topic_title(s['heading']) for s in sides)}: the passage has "
+                     "one part per side. Explain how they differ." if sides else
+                     f"Class {selected.grade} {selected.subject}. Topic: {ncert.topic_title(passage['heading'])}.")
     topic_heading = (state.get("chapter_heading") if followup else None) or passage["heading"]   # the topic on screen
+    # Nothing here is cut: the reply writer's model takes far more than this (see socratic._hosted for the one guard).
     if problem:
-        model_context += f"\nCurrent exercise: {problem[:320]}"
+        model_context += f"\nCurrent exercise: {problem}"
     elif context:
-        model_context += f"\nLearning goal: {context[:170]}"
+        model_context += f"\nLearning goal: {context}"
     if memory.enabled():
         # Long-term memory (a summary written by code from stored progress) on every reply; short-term memory
         # (the last few turns) on follow-ups, so a new topic is not read as a continuation of the old one.
-        summary = memory.long_term(db, session, state, concept, selected.grade, selected.subject, passage["heading"])
-        recent, kept = memory.short_term(db, session.id) if followup else ("", 0)
-        noted, n_notes = (memory.notes(db, session.learner_id, session.course_id, session.id, topic_heading)
-                          if memory.mode() == "full" else ("", 0))
-        if summary:
-            model_context += f"\nLearner so far: {summary}"
-        if noted:
-            model_context += f"\nNotes from earlier chat (checked against it):\n{noted}"
-        if recent:
-            model_context += f"\nRecent chat, oldest first:\n{recent}"
-        trace.emit("learner_model", "Conversation memory",
-                   ", ".join(part for part in (f"last {kept} turns" if kept else "",
-                                               "a summary of your progress" if summary else "",
-                                               f"{n_notes} checked note{'s' if n_notes > 1 else ''} from earlier"
-                                               if n_notes else "") if part)
-                   or "nothing to remember yet")
+        parts = memory.recall(db, session, state, concept, selected.grade, selected.subject, passage["heading"],
+                              topic_heading, recent=followup)
+        model_context, *kept = memory.pack(model_context, **parts)
+        trace.emit("learner_model", "Conversation memory", memory.describe(*kept))
     elif followup and state.get("last_reply"):
-        model_context += f"\nStudent: {state.get('last_message', '')[:120]}\nTutor: {state['last_reply'][-240:]}"
+        model_context += f"\nStudent: {state.get('last_message', '')}\nTutor: {state['last_reply']}"
         trace.emit("learner_model", "Conversation memory", "turned off: only the previous exchange is used")
     working =step_finder.split_working(text) if mode == "review" else None
     slip = step_finder.arithmetic_slip(working) if working else None
@@ -585,6 +577,9 @@ def _ncert_reply(db: Session, session: SessionRow, text: str, passage: dict, con
                        # back to or returned to starts with no wrong answers, whatever came before it
                        "answer_mark": (state.get("answer_mark", 0) if followup
                                        else learner_model.last_answer_id(db, session.id))}
+    if sides:                                                 # a comparison: follow-ups reopen both sides (_current_passage)
+        session.pending["comparison"] = [{"chapter": ncert.chapter_of(s).model_dump(), "passage_id": s["passage_id"]}
+                                         for s in sides]
     return _finish(db, session, text, TutorReply(
         reply=reply, action=action or {"explain": Action.EXPLAIN, "hint": Action.HINT,
                                        "guide": Action.GUIDE, "review": Action.HINT}[mode], label=InputLabel.ON_TOPIC,
@@ -610,9 +605,14 @@ def _start_first_topic(db: Session, session: SessionRow, text: str, scope: dict)
 
 
 def _current_passage(state: dict) -> dict | None:
+    """The passage the last reply was grounded in: both sides again for a comparison, else the one cited chunk."""
     if not (state.get("chapter") and state.get("passage_id")):
         return None
     try:
+        if state.get("comparison"):
+            rows = [ncert.cited_passage(side["chapter"], side["passage_id"]) for side in state["comparison"]]
+            if all(rows):
+                return ncert.comparison_passage(rows)
         return ncert.cited_passage(state["chapter"], state["passage_id"])
     except HTTPException:
         return None
@@ -891,7 +891,25 @@ def _is_exercise(text: str) -> bool:
 
 
 def _without_clarification(state: dict) -> dict:
-    return {k: v for k, v in state.items() if k not in ("clarify", "clarify_query", "clarify_pick", "clarify_options")}
+    return {k: v for k, v in state.items()
+            if k not in ("clarify", "clarify_query", "clarify_pick", "clarify_options", "clarify_confirm")}
+
+
+# Replies to "Do you mean ...?" the code reads when the choice reader is off or unsure.
+AGREE = re.compile(r"(?i)\s*(?:yes|yeah|yep|yup|ok(?:ay)?|sure|correct|right|that one|yes,? (?:please|that one))[.!]?\s*")
+DECLINE = re.compile(r"(?i)\s*(?:no|nope|nah|neither|not (?:that|this)(?: one)?|wrong(?: topic)?|something else)[.!]?\s*")
+
+
+def _confirm_topic(db: Session, session: SessionRow, text: str, state: dict, query: str, best: dict) -> TutorReply:
+    """Ask before opening a topic matched with only middling confidence (ncert.band "confirm"). The one option
+    carries the passage, so a yes opens it without searching again."""
+    title, where = ncert.topic_title(best["heading"]), f"Class {best['grade']} {best['subject']}"
+    session.pending = {**_without_clarification(state), "clarify_query": query, "clarify_confirm": True,
+                       "clarify_options": [{"label": f"{title} ({where})", "filters": _pick_of(best),
+                                            "passage_id": best["passage_id"]}]}
+    trace.emit("retrieval", "Match confidence",
+               f"score {best['score']:.2f} is not high enough to open “{title}” without asking")
+    return _respond(db, session, text, f"Do you mean “{title}” from {where}? Say yes, or tell me the topic you mean.")
 
 
 # What "What class or subject is this about?" offers: Qwen picks one from the learner's reply.
@@ -947,9 +965,19 @@ def _handle_ncert(db: Session, session: SessionRow, text: str, new_topic: bool,
     # Qwen reads which offered option the reply picks ("class 9", "the second one", "yes" for the first).
     choice = (socratic.choose_option(text, _last_tutor_text(db, session), [o["label"] for o in options])
               if unresolved and options and not new_topic else None)
+    confirming = bool(unresolved and options and not new_topic and state.get("clarify_confirm"))
+    if confirming and not choice and AGREE.fullmatch(text):
+        choice = 1                                            # "Do you mean ...?" "yes", with the reader off or unsure
     if options and unresolved and not new_topic:
         trace.emit("classifier", f"Choice reader ({socratic.classifier_model()})",
                    f"picked: {options[choice - 1]['label']}" if choice else "no option picked")
+    confirmed = None                                          # the passage the learner said yes to
+    if confirming and not choice:
+        state = _without_clarification(state)                 # not the topic we offered
+        session.pending = state
+        unresolved, options = "", []
+        if DECLINE.fullmatch(text):
+            return _respond(db, session, text, "Okay. Which topic do you mean? You can name the chapter or the topic.")
     if choice:
         chosen = options[choice - 1]["filters"]
         if any(chosen.get(key) and scope.get(key) not in (None, chosen[key]) for key in ("grade", "subject")):
@@ -957,6 +985,7 @@ def _handle_ncert(db: Session, session: SessionRow, text: str, new_topic: bool,
                             Action.REDIRECT, InputLabel.OFF_TOPIC)
         filters = {**scope, **chosen}
         query, followup = unresolved, False
+        confirmed = options[choice - 1].get("passage_id")
         state = _without_clarification(state)
     elif unresolved and intent == "clarification_reply" and not new_topic:
         query, followup = f"{unresolved}\nClarification: {text}", False
@@ -1006,10 +1035,31 @@ def _handle_ncert(db: Session, session: SessionRow, text: str, new_topic: bool,
         if stepped:
             return stepped
     if followup and (refers_back or review):
-        passage_id = state.get("passage_id")
-        passage = ncert.cited_passage(chapter, passage_id) if passage_id else None
+        passage = _current_passage(state)
         if not passage and state.get("chapter_heading"):
             passage = ncert.topic_passage(chapter, state["chapter_heading"])
+        if passage:
+            return _ncert_reply(db, session, text, passage, previous, mode=mode, followup=True, problem=problem)
+    if confirmed:                                             # they said yes to "Do you mean ...?": open it
+        passage = ncert.cited_passage(filters, confirmed)
+        if passage:
+            session.pending = state
+            session.stack = []
+            if state.get("wants_practice"):
+                return _practice(db, session, text, state, scope, passage=passage)
+            return _ncert_reply(db, session, text, passage, query, mode=mode, problem=problem)
+    sides = None if followup or problem or state.get("wants_practice") else ncert.comparison_sides(query)
+    if sides:                                                 # "A vs B": one search per side, one passage each
+        rows = ncert.rank_sides(sides, filters)
+        trace.emit("retrieval", "Comparison search", " · ".join(
+            f"{side}: {ncert.topic_title(row['heading'])} (score {row['score']:.2f})" for side, row in zip(sides, rows))
+            if rows else f"searched “{sides[0]}” and “{sides[1]}” separately; no confident match for both, so the "
+                         "whole question is searched")
+        if rows:
+            return _ncert_reply(db, session, text, ncert.comparison_passage(rows), query, mode=mode)
+    if followup and state.get("comparison") and not new_topic:
+        # Still on a comparison: a search inside one side's chapter would drop the other side, so reopen both.
+        passage = _current_passage(state)
         if passage:
             return _ncert_reply(db, session, text, passage, previous, mode=mode, followup=True, problem=problem)
     if followup:
@@ -1046,16 +1096,19 @@ def _handle_ncert(db: Session, session: SessionRow, text: str, new_topic: bool,
         return _respond(db, session, text, reply)
     if not passages or passages[0]["score"] < ncert.MIN_SCORE:
         if followup and mentions_topic and state.get("passage_id"):
-            passage = ncert.cited_passage(chapter, state["passage_id"])
+            passage = _current_passage(state)
             if passage:
                 return _ncert_reply(db, session, text, passage, previous, mode=mode, followup=True, problem=problem)
         if (chapter and not followup and not new_topic and not unresolved and state.get("passage_id")
                 and scope_label != "unsupported"
                 and ncert.similarity(query, chapter, state["passage_id"]) >= ncert.FOLLOWUP_MIN_SCORE):
             # Nothing else matched, but the message is close in meaning to the topic on screen: a follow-up by vector.
-            passage = ncert.cited_passage(chapter, state["passage_id"])
+            passage = _current_passage(state)
             if passage:
                 return _ncert_reply(db, session, text, passage, previous, mode=mode, followup=True, problem=problem)
+        # Just under MIN_SCORE inside a known class and subject: often the right topic (calibration q124), so ask.
+        if not followup and passages and ncert.band(passages[0]["score"], ncert.scoped(filters)) == "confirm":
+            return _confirm_topic(db, session, text, state, query, passages[0])
         if new_topic and any(scope.get(key) for key in ("grade", "subject")):
             outside = ncert.rank(query, {}, limit=2, chapters=True)
             if (outside and outside[0]["score"] >= ncert.MIN_SCORE
@@ -1116,6 +1169,9 @@ def _handle_ncert(db: Session, session: SessionRow, text: str, new_topic: bool,
         if clarification_prompt:
             session.pending = {**_without_clarification(state), "clarify_query": query, "clarify_options": offered}
             return _respond(db, session, text, clarification_prompt)
+    # A middling match with no known class and subject: ask before opening it (ncert.band).
+    if not followup and not bare_sum and ncert.band(best["score"], ncert.scoped(filters)) == "confirm":
+        return _confirm_topic(db, session, text, state, query, best)
 
     context = previous if followup and not exercise else query
     if state.get("wants_practice") and not followup:         # they asked to practise, then named the topic
@@ -1256,7 +1312,12 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
         log.info("Turn classifier label: %s", turn)
         trace.emit("classifier", f"Turn classifier ({socratic.classifier_model()})",
                    f"label: {turn.replace('_', ' ')}" if turn else "model unavailable, so the intent classifier decides")
-    if is_ncert and not new_topic and topic_heading is None and (session.pending or {}).get("passage_id"):
+    # A reply to "Do you mean ...?" ("yes", "no") goes straight to _handle_ncert: the lesson path reader would read
+    # "yes" as "ready to continue", and the chat classifier "ok" as thanks.
+    confirming = is_ncert and bool((session.pending or {}).get("clarify_confirm"))
+    if confirming:
+        pass
+    elif is_ncert and not new_topic and topic_heading is None and (session.pending or {}).get("passage_id"):
         moved = _move_through_lesson(db, session, text)        # before the chat classifier, which reads "got it" as thanks
         if moved:
             trace.emit("lesson", "Lesson path", f"moved through the lesson ({moved.action.value})")
@@ -1268,7 +1329,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
     explicit_switch = (new_topic or selected_concept is not None or (is_ncert and topic_heading is not None)
                        or turn == "topic_switch")
     assessment = _assessment_attempt(text, asked, turn) if asked and not explicit_switch else None
-    if not assessment and not explicit_switch:                # everyday conversation first: the classifier is unsure on these
+    if not assessment and not explicit_switch and not confirming:   # everyday conversation first: the classifier is unsure on these
         quick = _converse_ncert(db, session, text, turn) if is_ncert else _converse_pack(db, session, text, asked)
         if quick:
             trace.emit("conversation", f"Conversation classifier ({socratic.classifier_model()})","everyday message (greeting, thanks, menu and so on)")

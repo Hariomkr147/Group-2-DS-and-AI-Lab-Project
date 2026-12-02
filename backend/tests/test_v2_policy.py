@@ -44,8 +44,9 @@ def world(monkeypatch):
     monkeypatch.setattr(st, "recent_turns", lambda db, session, limit=8: [])
 
     def grounded(text, context, passage, *, mode="explain", previous_reply="", problem="", calculation="",
-                 system=None):
-        w.grounded.append({"context": context, "mode": mode, "passage": passage["passage_id"], "system": system})
+                 system=None, focus_query=None):
+        w.grounded.append({"context": context, "mode": mode, "passage": passage["passage_id"], "system": system,
+                           "focus_query": focus_query})
         return w.qwen, "hosted", ""
     w.qwen = "Each carbon shares electrons. What do you notice?"
     monkeypatch.setattr(responder.socratic, "grounded", grounded)
@@ -230,3 +231,27 @@ def test_section_topics_come_before_the_chapter_title_page(world):
 
 def test_planner_prompt_reads_only_explain_as_explain():
     assert "'you only explain'" in planner.SYSTEM and "is explain, not frustrated" in planner.SYSTEM
+
+
+def test_topic_options_widen_to_every_class_of_the_subject(world, monkeypatch):
+    searched = []
+    early = _row("p-add", "1.2 ADDITION", grade=6, book="femh1", score=0.9)
+
+    def rank(text, filters, limit=5, chapters=False):
+        searched.append(dict(filters))
+        return [] if "grade" in filters else [early]
+    monkeypatch.setattr(policy.ncert, "rank", rank)
+    options = policy._topic_options("what is 1 + 1?", {"grade": 10, "subject": "maths"}, st.State())
+    assert searched == [{"grade": 10, "subject": "maths"}, {"subject": "maths"}]
+    assert [o.topic.passage_id for o in options] == ["p-add"]
+
+
+def test_topic_options_do_not_widen_when_the_class_has_a_match(world, monkeypatch):
+    searched = []
+
+    def rank(text, filters, limit=5, chapters=False):
+        searched.append(dict(filters))
+        return [BONDS]
+    monkeypatch.setattr(policy.ncert, "rank", rank)
+    assert policy._topic_options("covalent bonds", {"grade": 10, "subject": "science"}, st.State())
+    assert searched == [{"grade": 10, "subject": "science"}]

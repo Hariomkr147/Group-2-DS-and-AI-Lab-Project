@@ -108,10 +108,13 @@ def chat(question: Question | None, learner_text: str, history: list[tuple[str, 
     provider = os.environ.get("SOCRATIC_PROVIDER", DEFAULT_PROVIDER).strip().lower()
     if provider in TEMPLATES_ONLY:
         return None
-    recent = "\n".join(f"{'Student' if role == 'learner' else 'Tutor'}: {text[:300]}" for role, text in history[-6:])
-    prompt = f"{recent}\nStudent: {learner_text[:400]}" if recent else learner_text[:400]
+    recent = "\n".join(f"{'Student' if role == 'learner' else 'Tutor'}: {text}" for role, text in history[-6:])
+    prompt = f"{recent}\nStudent: {learner_text}" if recent else learner_text   # whole turns: nothing is cut
     system = (CHAT_SYSTEM.format(situation=situation, question=question.text, answer=question.answer) if question
               else TALK_SYSTEM.format(situation=situation, topics=topics or "the course topics"))
+    if estimated_tokens(system + prompt) > max_input_tokens():
+        log.warning("Socratic chat input over the model input limit; a fixed reply is used")
+        return None
     try:
         max_tokens = max(64, int(os.environ.get("SOCRATIC_CHAT_MAX_TOKENS", "800")))
     except ValueError:
@@ -404,6 +407,24 @@ def _unavailable(reason: str) -> None:
     return None
 
 
+CHARS_PER_TOKEN = 3            # a cautious estimate (English is nearer 4 per token; formulas and Hindi fewer)
+
+
+def max_input_tokens() -> int:
+    """The largest input sent to the hosted reply model (NCERT_MODEL_MAX_INPUT_TOKENS, default 16000).
+    Qwen3-4B-Instruct-2507 itself takes about 262k tokens; this is a practical guard, so a runaway input cannot
+    use up the Space's 15-second GPU slot. It is not reached in normal use (a whole topic plus the memory is a few
+    thousand tokens)."""
+    try:
+        return max(1000, int(os.getenv("NCERT_MODEL_MAX_INPUT_TOKENS", "16000")))
+    except ValueError:
+        return 16000
+
+
+def estimated_tokens(text: str) -> int:
+    return len(text) // CHARS_PER_TOKEN + 1
+
+
 def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, system: str | None = None) -> str | None:
     """`system` replaces the [grounded] system prompt (tutor v2 sends its own); None keeps it."""
     url = os.getenv("NCERT_MODEL_URL", "").rstrip("/")
@@ -427,11 +448,14 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, syst
     messages = [
         {"role": "system", "content": system or GROUNDED_SYSTEM.format(goal=_TEACHING_GOALS[mode])},
         {"role": "user", "content": json.dumps(
-            # 2000 leaves room for the conversation memory (services/memory.py); without it the context stays under 900
-            {"textbook_passage": evidence, "topic_question": context[:2000], "student_message": question},
+            # Sent whole: no part is cut. An input over the guard below is not sent at all.
+            {"textbook_passage": evidence, "topic_question": context, "student_message": question},
             ensure_ascii=False,
         )},
     ]
+    tokens = estimated_tokens(messages[0]["content"] + messages[1]["content"])
+    if tokens > max_input_tokens():
+        return _unavailable(f"the input (about {tokens} tokens) is over the model input limit of {max_input_tokens()}")
     try:
         open_request = build_opener(_NoRedirect()).open
         if target.hostname.endswith(".hf.space"):
@@ -466,6 +490,14 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, syst
     return text.strip()
 
 
+def converse(message: str, context: str, evidence: str, system: str) -> tuple[str | None, str]:
+    """A short model reply with none of grounded()'s checks or fallbacks, and why there is none ("" when there
+    is one). Tutor v2's lead-in before fixed text; the caller guards what it sends."""
+    _HOSTED_FAILURE.set("")
+    reply = _hosted(message, context, evidence, "explain", system=system)
+    return reply, "" if reply else (_HOSTED_FAILURE.get() or "the model returned no reply")
+
+
 def _draft_problem(reply: str, *, mode: TeachingMode, problem: str, solution) -> str:
     """Why a model draft (already checked for a leaked result) cannot be sent, or "" when it can."""
     # A rephrased question alone doesn't give the student anything to work with.
@@ -483,14 +515,20 @@ def _draft_problem(reply: str, *, mode: TeachingMode, problem: str, solution) ->
 
 def grounded(question: str, context: str, passage: dict, *, mode: TeachingMode = "explain",
              previous_reply: str = "", problem: str = "", calculation: str = "",
-             system: str | None = None) -> tuple[str, str, str]:
+             system: str | None = None, focus_query: str | None = None) -> tuple[str, str, str]:
     """The reply, who wrote it ("hosted" or "extractive"), and for an extractive reply, what was used and why.
-    `system` replaces the [grounded] system prompt for the model call (tutor v2); the checks and fallbacks are the same."""
+    `system` replaces the [grounded] system prompt for the model call (tutor v2); the checks and fallbacks are the same.
+    A whole topic keeps only its chunks relevant to `focus_query` (default: the exercise and the student's message;
+    see ncert.focus), for the model and for the textbook-sentence fallback alike. The chunks kept are sent whole."""
+    query = focus_query if focus_query is not None else "\n".join(part for part in (problem, question) if part)
+    passage, how = ncert.focus(passage, query)
+    if how:
+        trace.emit("retrieval", "Textbook evidence", f"used {how}")
     evidence = ncert.passage_text(passage)
     solution = step_finder.arithmetic_value(calculation.replace("−", "-")) if calculation else None
     _HOSTED_FAILURE.set("")
-    reply = (_hosted(question, context, evidence[:2400], mode) if system is None
-             else _hosted(question, context, evidence[:2400], mode, system=system))
+    reply = (_hosted(question, context, evidence, mode) if system is None
+             else _hosted(question, context, evidence, mode, system=system))
     # Output guard for every mode: the exercise detector can miss a word problem, so check the reply itself.
     leaked = bool(reply) and guardrails.leaks_result(reply, problem or question)
     if not reply:
