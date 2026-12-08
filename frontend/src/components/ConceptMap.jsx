@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Icon } from './Icon.jsx';
 
-export default function ConceptMap({ concepts, currentId, topics, scopeName, disabled, isTextbook, onPick, onTopic }) {
+export default function ConceptMap({ concepts, currentId, topics, topicLabels = {}, scopeName, disabled, isTextbook, onPick, onTopic }) {
   const names = Object.fromEntries(concepts.map((concept) => [concept.id, concept.name]));
   const levels = [...new Set(concepts.map((concept) => concept.level))].sort((a, b) => a - b);
   const title = isTextbook ? 'Chapter topics' : 'Concepts';
@@ -15,7 +15,7 @@ export default function ConceptMap({ concepts, currentId, topics, scopeName, dis
           {isTextbook ? <>
             <p className="scope-name">{scopeName}</p>
             {topics?.length ? topics.map((topic) => <button className="concept" key={topic} disabled={disabled}
-              onClick={() => onTopic(topic)}><span>{topic}</span><Icon name="chevron" /></button>)
+              onClick={() => onTopic(topic, topicLabels[topic] ?? topic)}><span>{topicLabels[topic] ?? topic}</span><Icon name="chevron" /></button>)
               : <p className="muted">Choose a chapter to browse its topics, or ask about any topic in the open lesson.</p>}
           </> : !levels.length && !disabled ? <p className="muted">This course has no concepts yet.</p> : levels.map((level) => (
             <section className="concept-group" key={level}>

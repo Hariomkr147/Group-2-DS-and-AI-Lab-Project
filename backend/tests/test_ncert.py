@@ -210,7 +210,7 @@ def test_catalogue_selection_scopes_chat_and_search(ncert_client, monkeypatch):
     monkeypatch.delenv("NCERT_MODEL_URL", raising=False)
 
     catalogue = ncert_client.get("/courses/ncert/chapters?grade=10&subject=science").json()
-    assert catalogue == [{**chapter, "title": "Electricity", "topics": ["Electric current"]}]
+    assert catalogue == [{**chapter, "title": "Electricity", "topics": ["Electric current"], "topic_labels": {}}]
     path = _start(ncert_client, chapter=catalogue[0])
     reply = ncert_client.post(path, json={"text": "Help me understand electric current.", "new_topic": True}).json()
     assert reply["chapter"] == chapter

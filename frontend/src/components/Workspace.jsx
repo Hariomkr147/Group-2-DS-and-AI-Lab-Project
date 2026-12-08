@@ -251,10 +251,10 @@ function Lesson({ user, course, selection, onOpen }) {
 
   return (
     <div className="lesson-grid">
-      <ConceptMap concepts={concepts} currentId={session?.current_concept} topics={selection.chapter?.topics}
+      <ConceptMap concepts={concepts} currentId={session?.current_concept} topics={selection.chapter?.topics} topicLabels={selection.chapter?.topic_labels}
         isTextbook={isTextbook} scopeName={scopeName} disabled={!session || Boolean(pending) || mode !== 'chat'}
         onPick={(concept) => startTurn(`Help me with ${concept.name}.`, { concept_id: concept.id, new_topic: true })}
-        onTopic={(topic) => startTurn(`Help me understand ${topic}.`.slice(0, 2000), { new_topic: true, topic_heading: topic })} />
+        onTopic={(topic, label) => startTurn(`Help me understand ${label}.`.slice(0, 2000), { new_topic: true, topic_heading: topic })} />
       <section className="study">
         <nav className="view-switch" aria-label="Study mode">
           <button type="button" aria-pressed={mode === 'chat'} onClick={() => setMode('chat')}>Tutor</button>

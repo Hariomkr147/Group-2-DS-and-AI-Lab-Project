@@ -118,7 +118,8 @@ class Chapter(BaseModel):
 
 class ChapterTopics(Chapter):
     title: str | None = None
-    topics: list[str]
+    topics: list[str]                        # passage headings, in display order; the key for opening a topic
+    topic_labels: dict[str, str] = {}        # heading -> name to show, from ncert_topics.label
 
 
 class SessionCreate(BaseModel):

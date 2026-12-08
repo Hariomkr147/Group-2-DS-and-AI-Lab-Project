@@ -17,7 +17,7 @@ try:
 except ImportError:
     pass
 
-from sqlalchemy import JSON, ForeignKey, Index, create_engine, true
+from sqlalchemy import JSON, ForeignKey, Index, create_engine, false, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql+psycopg://tutor:tutor@localhost:5432/tutor")
@@ -50,6 +50,19 @@ class CourseRow(Base):
     # False: the course is kept but not offered in the course picker (GET /courses). Set it in the database.
     listed: Mapped[bool] = mapped_column(default=True, server_default=true())
 
+
+
+class NcertTopicRow(Base):
+    """How one NCERT topic (a passage heading in ncert_research.passages) is shown in the chapter's topic list.
+    Edit rows in the database: label renames it, position orders it, hidden drops it. A heading with no row is
+    shown as it is, after the listed ones, in page order. scripts/seed_ncert_topics.py writes a first draft."""
+    __tablename__ = "ncert_topics"
+    book_code: Mapped[str] = mapped_column(primary_key=True)
+    chapter: Mapped[int] = mapped_column(primary_key=True)
+    heading: Mapped[str] = mapped_column(primary_key=True)   # exactly as in passages.heading; opening a topic uses it
+    label: Mapped[str | None]                                # shown instead of the heading; None: the heading
+    position: Mapped[int | None]                             # order within the chapter; None: page order, after these
+    hidden: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class ConceptRow(Base):

@@ -57,12 +57,22 @@ _ELIGIBLE = """
           AND (CAST(:book_code AS text) IS NULL OR p.book_code = :book_code)
           AND (CAST(:chapter AS integer) IS NULL OR p.chapter = :chapter)
 """
+# Topics are the passage headings of each chapter, shown as public.ncert_topics says (label, position, hidden);
+# headings it does not list come after, in page order.
 _CATALOGUE = text("""
-    SELECT p.grade, p.subject, p.book_code, p.chapter,
-           array_agg(DISTINCT p.heading ORDER BY p.heading) AS topics
+    WITH headings AS (
+        SELECT p.grade, p.subject, p.book_code, p.chapter, p.heading, min(p.physical_page) AS first_page
 """ + _ELIGIBLE + """
-    GROUP BY p.grade, p.subject, p.book_code, p.chapter
-    ORDER BY p.book_code, p.chapter
+        GROUP BY p.grade, p.subject, p.book_code, p.chapter, p.heading
+    )
+    SELECT h.grade, h.subject, h.book_code, h.chapter,
+           array_agg(h.heading ORDER BY t.position NULLS LAST, h.first_page, h.heading) AS topics,
+           json_object_agg(h.heading, t.label) FILTER (WHERE t.label IS NOT NULL) AS topic_labels
+    FROM headings h
+    LEFT JOIN public.ncert_topics t ON t.book_code = h.book_code AND t.chapter = h.chapter AND t.heading = h.heading
+    WHERE t.hidden IS NOT TRUE
+    GROUP BY h.grade, h.subject, h.book_code, h.chapter
+    ORDER BY h.book_code, h.chapter
 """)
 _PASSAGE_FIELDS = """
     p.passage_id, p.grade, p.subject, p.book_code, p.chapter, p.heading,
@@ -309,6 +319,7 @@ def catalogue(grade: int, subject: str) -> list[ChapterTopics]:
     chapters = _query(_CATALOGUE, {"grade": grade, "subject": subject})
     for chapter in chapters:
         chapter["title"] = _CHAPTER_TITLES.get(chapter["book_code"], {}).get(str(chapter["chapter"]))
+        chapter["topic_labels"] = chapter.get("topic_labels") or {}
     return [ChapterTopics.model_validate(chapter) for chapter in chapters]
 
 
