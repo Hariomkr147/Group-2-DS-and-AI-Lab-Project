@@ -17,7 +17,7 @@ try:
 except ImportError:
     pass
 
-from sqlalchemy import JSON, ForeignKey, Index, create_engine
+from sqlalchemy import JSON, ForeignKey, Index, create_engine, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql+psycopg://tutor:tutor@localhost:5432/tutor")
@@ -47,6 +47,9 @@ class CourseRow(Base):
     id: Mapped[str] = mapped_column(primary_key=True)
     title: Mapped[str]
     subject: Mapped[str]
+    # False: the course is kept but not offered in the course picker (GET /courses). Set it in the database.
+    listed: Mapped[bool] = mapped_column(default=True, server_default=true())
+
 
 
 class ConceptRow(Base):

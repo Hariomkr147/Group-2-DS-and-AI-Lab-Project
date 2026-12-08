@@ -54,8 +54,9 @@ def get_concept(db: Session, course_id: str, concept_id: str) -> Concept:
 
 
 def list_courses(db: Session) -> list[CourseSummary]:
+    """The courses offered in the course picker: those with courses.listed set."""
     out = []
-    for c in db.scalars(select(CourseRow).order_by(CourseRow.id)):
+    for c in db.scalars(select(CourseRow).where(CourseRow.listed).order_by(CourseRow.id)):
         n = len(db.scalars(select(ConceptRow.id).where(ConceptRow.course_id == c.id)).all())
         out.append(CourseSummary(id=c.id, title=c.title, subject=c.subject, concept_count=n))
     return out

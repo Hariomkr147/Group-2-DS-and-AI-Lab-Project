@@ -12,7 +12,7 @@ def say(client, sid, text):
 
 def test_health_and_courses(client):
     assert client.get("/health").json() == {"status": "ok"}
-    assert client.get("/courses").json()[0]["id"] == "ncert-maths"
+    assert "ncert-maths" not in [c["id"] for c in client.get("/courses").json()]  # sample pack is hidden
     assert len(client.get("/courses/ncert-maths/graph").json()["edges"]) == 3
 
 

@@ -41,6 +41,8 @@ async def lifespan(app: FastAPI):
     with SessionLocal() as db:
         if db.get(CourseRow, SAMPLE_PACK.id) is None:  # development data; real packs come from POST /courses
             course_store.add_pack(db, SAMPLE_PACK)
+            db.get(CourseRow, SAMPLE_PACK.id).listed = False   # hidden from the course picker; flip it in the db
+            db.commit()
         if ncert.configured() and db.get(CourseRow, ncert.COURSE_ID) is None:
             db.add(CourseRow(id=ncert.COURSE_ID, title=ncert.COURSE_TITLE, subject="maths and science"))
             db.commit()

@@ -11,13 +11,9 @@ services:
         value: production
       - key: PYTHON_VERSION
         value: 3.12.0
+      - key: TUTOR_VERSION
+        value: v2
       - key: DATABASE_URL
-        sync: false
-      - key: NCERT_ENABLED
-        value: "1"
-      - key: NCERT_EMBEDDING_URL
-        sync: false
-      - key: NCERT_EMBEDDING_API_KEY
         sync: false
       - key: ADMIN_USERNAME
         value: admin
@@ -25,3 +21,35 @@ services:
         generateValue: true
       - key: SECRET_KEY
         generateValue: true
+      - key: QWEN_URL
+        sync: false
+      - key: QWEN_API_KEY
+        sync: false
+      - key: QWEN_TIMEOUT
+        value: "180"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: MESSAGE_CLASSIFIER_PROVIDER
+        value: gemini:gemini-3.5-flash-lite
+      - key: MISCONCEPTION_PROVIDER
+        value: gemini:gemini-3.5-flash-lite
+      - key: NCERT_ENABLED
+        value: "1"
+      - key: NCERT_EMBEDDING_URL
+        sync: false
+      - key: NCERT_EMBEDDING_API_KEY
+        sync: false
+      - key: NCERT_MODEL_URL
+        sync: false
+      - key: NCERT_MODEL_API_KEY
+        sync: false
+      - key: NCERT_MODEL_AUTH_HEADER
+        value: Authorization
+      - key: NCERT_MODEL_TIMEOUT
+        value: "180"
+      - key: KT_MODEL
+        value: akt
+      - key: GUARDRAILS
+        value: "off"
+      - key: GUARDRAILS_RELAXED
+        value: "1"
