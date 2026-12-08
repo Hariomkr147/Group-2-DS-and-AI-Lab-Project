@@ -307,7 +307,7 @@ def test_trace_shows_input_model_call_and_a_failed_check(model, monkeypatch):
     assert events[0]["data"]["router_intent"] == "topic_switch"
     assert events[1]["data"]["ok"] and events[1]["data"]["elapsed_ms"] >= 0 and events[3]["data"]["repair"]
     assert not events[2]["data"]["passed"] and "sent back to the model" in events[2]["detail"]
-    assert events[4]["title"] == "Plan check (repair)" and "the rules decide" in events[4]["detail"]
+    assert events[4]["title"] == "Classifier check (repair)" and "the rules decide" in events[4]["detail"]
     assert "failed a check twice (redirect is only for" in events[-1]["detail"]
 
 

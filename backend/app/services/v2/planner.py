@@ -402,11 +402,11 @@ def _report_input(inp: PlanInput) -> None:
             "allowed": list(inp.allowed), "history_turns": len(inp.history)}
     detail = (f"mode: {s.mode}, router: {inp.router_intent or 'none'}/{inp.router_scope or 'none'}, "
               f"options: {topics} topic, {prerequisites} prerequisite, allowed: {', '.join(inp.allowed)}")
-    trace.emit("planner_input", "Planner input", detail, data=data)
+    trace.emit("planner_input", "Classifier input", detail, data=data)
 
 
 def _report_model(failure: str | None, detail: str, elapsed_ms: int | None = None, repair: bool = False) -> None:
-    title = f"Planner model ({model_name()}){', repair' if repair else ''}"
+    title = f"Classifier model ({model_name()}){', repair' if repair else ''}"
     trace.emit("planner_model", title, detail, data={"provider": _provider(), "ok": failure is None,
                                                       "failure": failure, "elapsed_ms": elapsed_ms, "repair": repair})
 
@@ -421,13 +421,13 @@ def _report_check(a: Attempt, inp: PlanInput, repair: bool) -> None:
         detail += "passed check()"
     if a.warnings:
         detail += f"; fixed in code: {'; '.join(a.warnings)}"
-    trace.emit("planner_check", "Plan check (repair)" if repair else "Plan check", detail,
+    trace.emit("planner_check", "Classifier check (repair)" if repair else "Classifier check", detail,
                data={"proposed": _public(p, inp), "passed": a.problem is None, "problem": a.problem,
                      "ref": a.problem_ref, "warnings": a.warnings, "repair": repair})
 
 
 def _report(p: Plan, inp: PlanInput, attempts: list[Attempt]) -> None:
-    title = f"Planner ({model_name()})" if p.source == "model" else "Planner (rules)"
+    title = f"Classifier ({model_name()})" if p.source == "model" else "Classifier (rules)"
     detail = f"intent: {p.intent.replace('_', ' ')}, move: {p.move.replace('_', ' ')}"
     detail += f"; decided by {model_name()}" if p.source == "model" else "; decided by the rules"
     first, last = attempts[0], attempts[-1]

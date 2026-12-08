@@ -437,8 +437,7 @@ def _converse_ncert(db: Session, session: SessionRow, text: str, turn: str | Non
     carry = f" We were on “{heading}”; carry on, or ask about something new." if heading else ""
     saved = None if heading else _saved_elsewhere(db, session)
     if saved:
-        carry = (f" Last time you were on “{ncert.topic_title(saved.topic['heading'])}”. "
-                 "Say “continue where I left off” to pick it up, or ask about something new.")
+        carry = (f" Last time you were on “{ncert.topic_title(saved.topic['heading'])}”. ")
     ask = f"Ask me a question from your {_scope_words(state)}, or pick a topic from the chapter list, and we'll work through it step by step."
     reply = {"greeting": f"Hi! {ask}{carry}", "thanks": f"You're welcome!{carry or ' ' + ask}", "bye": "Bye! Come back any time.",
              "menu": f"I explain ideas from the textbook, give hints on exercises and check your steps, without handing out final answers. {ask}"}[kind]

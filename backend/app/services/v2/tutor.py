@@ -51,7 +51,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
     text = text.strip()
     st = State() if new_topic else state_mod.load(session)
     offered, st.offered = st.offered, None                 # a "Do you mean ...?" is answered now or dropped
-    trace.emit("version", "Tutor v2", f"planner: {planner.model_name()}, replies: {socratic.GROUNDED_MODEL}")
+    trace.emit("version", "Tutor v2", f"Classifier: {planner.model_name()}, replies: {socratic.GROUNDED_MODEL}")
 
     move = _side_panel(db, session, st, text, topic_heading, topic_chapter, graph_concept, resume)
     intent = scope = None
