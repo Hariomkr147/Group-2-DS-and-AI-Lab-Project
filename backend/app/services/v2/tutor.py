@@ -60,10 +60,12 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
         move = _guard(intent)
     if move is None:
         move = _offered_reply(st, offered, text)
+    history = ()                                           # the recent chat, read once for the planner and the reply
     if move is None:
         gathered = policy.gather(db, session, st, text, router_intent=intent, router_scope=scope)
+        history = gathered.inp.history
         move = policy.apply(db, session, st, planner.plan(gathered.inp, session.id), gathered)
-    reply = responder.respond(st, move, text)
+    reply = responder.respond(st, move, text, history)
     _save(db, session, st, text, reply)
     return reply
 

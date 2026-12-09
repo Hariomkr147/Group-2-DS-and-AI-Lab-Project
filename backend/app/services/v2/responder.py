@@ -4,7 +4,8 @@ socratic.grounded sends the textbook passage, a context line and the learner's m
 with v2's own system prompt ([v2].grounded and [v2.goals] in prompts.toml; v1 keeps [grounded]). It already falls
 back to a textbook sentence or a fixed prompt when the model is down or its draft fails a check (states the result,
 says "look it up", repeats itself). v2 puts the move's brief in that context line, so Qwen knows why it is teaching
-this (for example, a step back the learner did not ask for), and adds these guards:
+this (for example, a step back the learner did not ask for). V2_HISTORY (history_mode) can also give it the earlier
+chat: the previous exchange inside that context line, or the recent turns as chat messages. It adds these guards:
   1. An answer the move hides (the pending question's key) never appears: the draft becomes a clue.
   2. Filler openers ("I understand you're frustrated.", "Let's try a different approach.") are removed, and an
      explanation that is left with no teaching statement, only a question, is replaced by textbook sentences.
@@ -15,6 +16,7 @@ this (for example, a step back the learner did not ask for), and adds these guar
   6. A move with a fallback (an "ask": a short reply to the learner, then the question) sends that fallback
      instead of a textbook sentence when the model is down or its draft is rejected.
 """
+import os
 import re
 
 from ... import prompts
@@ -35,7 +37,10 @@ _GOALS = prompts.PROMPTS["v2"]["goals"]
 _MODE_WORDS = {"explain": "an explanation", "hint": "a hint", "guide": "the next step", "review": "feedback"}
 
 
-def respond(st: State, move: Move, text: str) -> TutorReply:
+def respond(st: State, move: Move, text: str, history=()) -> TutorReply:
+    """`history`: the recent (learner|tutor, text) turns before this message, sent to the reply model when
+    V2_HISTORY=chat."""
+    history = chat_history(history)
     generation = None
     if move.fixed is not None:
         reply = move.fixed
@@ -43,12 +48,12 @@ def respond(st: State, move: Move, text: str) -> TutorReply:
         if lead:
             reply, generation = f"{lead}\n\n{reply}", "hosted"
     else:
-        body, generation = _written(st, move, text)
+        body, generation = _written(st, move, text, history)
         reply = move.lead + body
     if move.question:
         reply = end_with(reply, move.question)
-    st.last_reply = reply
     topic = st.topic
+    st.last_reply, st.last_message, st.last_topic = reply, text, topic.passage_id if topic else ""
     return TutorReply(
         reply=reply, action=move.action, label=move.label,
         concept_id=topic.concept_id if topic else None,
@@ -58,13 +63,13 @@ def respond(st: State, move: Move, text: str) -> TutorReply:
         generation=generation, misconception=move.misconception)
 
 
-def _unsourced(move: Move, text: str) -> tuple[str, str | None]:
+def _unsourced(move: Move, text: str, history: list[dict]) -> tuple[str, str | None]:
     """A reply with no textbook passage (policy._unsourced). Guarded like a lead-in: no result of the learner's
     problem, no filler opener and at least one statement; otherwise the move's fixed fallback is sent."""
     trace.emit("generation", f"Writing the reply ({socratic.GROUNDED_MODEL})",
                "an explanation without a textbook passage: no section matched")
     reply, why = socratic.converse(text, f"Topic: none open\nTutor plan: {move.brief}", _GOALS["unsourced_passage"],
-                                   _SYSTEM.format(goal=_GOALS[move.goal]))
+                                   _SYSTEM.format(goal=_GOALS[move.goal]), history)
     kept = without_filler(reply or "")
     if kept and guardrails.leaks_result(kept, text):
         kept, why = "", "the draft stated the result"
@@ -79,22 +84,29 @@ def _unsourced(move: Move, text: str) -> tuple[str, str | None]:
     return kept, "hosted"
 
 
-def _written(st: State, move: Move, text: str) -> tuple[str, str]:
+def _written(st: State, move: Move, text: str, history: list[dict]) -> tuple[str, str]:
     if move.passage is None:
-        return _unsourced(move, text)
+        return _unsourced(move, text, history)
     title = st.topic.title if st.topic else ncert.topic_title(move.passage["heading"])
     context = f"Topic: {title}\nTutor plan: {move.brief}"
     if st.topic and st.topic.compare_with:
         context += "\nThis is a comparison: the passage has one part per side. Say how the two differ."
     if st.asked and not move.question:
         context += f"\nQuestion on screen: {st.asked.question}"
+    previous = previous_turn(st)
+    if previous:
+        context += f"\n{previous}"
+        trace.emit("learner_model", "Conversation memory", "the previous exchange on this topic is sent")
+    elif history:
+        trace.emit("learner_model", "Conversation memory", f"the last {len(history)} turns are sent as chat messages")
     trace.emit("generation", f"Writing the reply ({socratic.GROUNDED_MODEL})",
                f"{_MODE_WORDS.get(move.mode, move.mode)}, grounded in “{title}”")
     # The part of the topic to read: what the learner said, and the question they are working on, if any.
     focus_query = "\n".join(part for part in (st.asked.question if st.asked else "", text) if part)
     reply, generation, why = socratic.grounded(text, context, move.passage, mode=move.mode,
                                                previous_reply=st.last_reply, focus_query=focus_query,
-                                               system=_SYSTEM.format(goal=_GOALS[move.goal or move.mode]))
+                                               system=_SYSTEM.format(goal=_GOALS[move.goal or move.mode]),
+                                               history=history or None)
     if generation == "hosted":
         kept = without_filler(reply)
         if move.mode == "explain" and not move.goal and not teaches(kept):
@@ -114,6 +126,39 @@ def _written(st: State, move: Move, text: str) -> tuple[str, str]:
     trace.emit("generation", "Reply ready", why or ("written by our fine-tuned Qwen from the textbook passage"
                                                     if generation == "hosted" else "taken from the textbook passage"))
     return reply, generation
+
+
+PREVIOUS_TURN_CHARS = 600            # per side: replies are a few sentences; a pasted essay is cut
+HISTORY_TURN_CHARS = 1000            # per turn in chat history
+HISTORY_MODES = ("off", "previous", "chat")
+
+
+def history_mode() -> str:
+    """V2_HISTORY: what the reply model sees of the earlier chat (the planner reads the recent chat either way).
+      off       nothing (the default)
+      previous  the last exchange on the same topic, as "Previous turn:" lines inside topic_question
+      chat      the recent turns (policy.gather's, up to 8) as real user/assistant messages before this one
+    Off by default, for an ablation. An unknown value counts as off."""
+    mode = os.getenv("V2_HISTORY", "off").strip().lower()
+    return mode if mode in HISTORY_MODES else "off"
+
+
+def chat_history(turns) -> list[dict]:
+    """(learner|tutor, text) turns, oldest first, as chat messages for the reply model, or [] unless V2_HISTORY=chat.
+    The tutor's turns are the replies as shown, verdicts and planned questions included."""
+    if history_mode() != "chat":
+        return []
+    return [{"role": "user" if role == "learner" else "assistant", "content": text.strip()[-HISTORY_TURN_CHARS:]}
+            for role, text in turns if text and text.strip()]
+
+
+def previous_turn(st: State) -> str:
+    """The last exchange as "Previous turn:" lines, or "" unless V2_HISTORY=previous, there is one, and it was on
+    this topic (a new topic or a step back is not a continuation, as in v1)."""
+    if not (history_mode() == "previous" and st.last_reply and st.topic and st.last_topic == st.topic.passage_id):
+        return ""
+    student, tutor = (" ".join(s.split())[-PREVIOUS_TURN_CHARS:] for s in (st.last_message, st.last_reply))
+    return f"Previous turn:\nStudent: {student}\nTutor: {tutor}"
 
 
 LEAD_SENTENCES = 2

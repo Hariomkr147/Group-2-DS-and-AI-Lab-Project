@@ -64,6 +64,8 @@ class State(BaseModel):
     stack: list[Topic] = Field(default_factory=list)   # topics to return to, the main topic first
     help_streak: int = 0               # help requests in a row on this topic
     last_reply: str = ""
+    last_message: str = ""             # the learner message last_reply answered
+    last_topic: str = ""               # passage_id of the topic open when last_reply was sent
     offered: Topic | None = None       # a topic matched with middling confidence: "Do you mean ...?" awaits a reply
 
     @property

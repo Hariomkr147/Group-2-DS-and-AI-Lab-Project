@@ -7,8 +7,14 @@
 
 Lines hold no bodies, headers or query strings, so learner messages and API keys stay out of the logs.
 Times run until the response starts; for a streamed reply that is the first chunk, not the whole stream.
+
+    app.qwen_body debugging only, off by default: QWEN_LOG_BODY=on logs the JSON body of each request to our
+                  Qwen model (the prompt, textbook passage, chat history and learner message). Never headers, so
+                  the API key stays out. Bodies hold learner messages: keep it off in production.
 """
+import json
 import logging
+import os
 import time
 from functools import wraps
 from urllib.parse import urlsplit
@@ -17,6 +23,15 @@ from starlette.requests import Request
 
 access_log = logging.getLogger("app.access")
 outbound_log = logging.getLogger("app.outbound")
+body_log = logging.getLogger("app.qwen_body")
+
+
+def log_qwen_body(url: str, body: dict) -> None:
+    """Log a request body sent to the Qwen model when QWEN_LOG_BODY=on (see the module docstring). The body is
+    printed as sent, as indented JSON; a Gradio call's history argument stays a JSON string, as it is sent."""
+    if os.getenv("QWEN_LOG_BODY", "off").strip().lower() not in ("on", "1", "true", "yes"):
+        return
+    body_log.info("POST %s body:\n%s", _clean(url), json.dumps(body, ensure_ascii=False, indent=2))
 
 
 def _ms(start: float) -> int:

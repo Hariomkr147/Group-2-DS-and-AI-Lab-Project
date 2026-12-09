@@ -44,9 +44,9 @@ def world(monkeypatch):
     monkeypatch.setattr(st, "recent_turns", lambda db, session, limit=8: [])
 
     def grounded(text, context, passage, *, mode="explain", previous_reply="", problem="", calculation="",
-                 system=None, focus_query=None):
+                 system=None, focus_query=None, history=None):
         w.grounded.append({"context": context, "mode": mode, "passage": passage["passage_id"], "system": system,
-                           "focus_query": focus_query})
+                           "focus_query": focus_query, "history": history})
         return w.qwen, "hosted", ""
     w.qwen = "Each carbon shares electrons. What do you notice?"
     monkeypatch.setattr(responder.socratic, "grounded", grounded)
@@ -135,6 +135,64 @@ def test_wrong_answers_never_step_back_to_a_known_prerequisite(world):
     s.answered(False)
     _, move, _ = _turn(s, "8", Plan(intent="answer", move="step_back", option=None, judgement="wrong"))
     assert move.action == Action.HINT and not s.in_detour
+
+
+# Earlier chat for the reply model (V2_HISTORY)
+
+def test_previous_turn_is_sent_on_the_same_topic_when_on(world, monkeypatch):
+    monkeypatch.setenv("V2_HISTORY", "previous")
+    world.qwen = "Count the bonds around each carbon. How many does one carbon make?"
+    s = _asked()
+    _turn(s, "8", Plan(intent="answer", move="feedback", judgement="wrong"))
+    assert "Previous turn" not in world.grounded[0]["context"]          # nothing before the first turn
+    _turn(s, "i dont get it", Plan(intent="help", move="hint"))
+    assert world.grounded[1]["context"].endswith(
+        "Previous turn:\nStudent: 8\nTutor: Not quite yet. Count the bonds around each carbon. "
+        "How many does one carbon make?")
+
+
+def test_previous_turn_is_not_sent_when_off(world, monkeypatch):
+    monkeypatch.delenv("V2_HISTORY", raising=False)
+    s = _asked()
+    _turn(s, "8", Plan(intent="answer", move="feedback", judgement="wrong"))
+    _turn(s, "i dont get it", Plan(intent="help", move="hint"))
+    assert "Previous turn" not in world.grounded[1]["context"] and world.grounded[1]["history"] is None
+
+
+def test_previous_turn_is_not_sent_after_a_step_back(world, monkeypatch):
+    monkeypatch.setenv("V2_HISTORY", "previous")
+    world.readiness = {"valency": 0.4, "atoms": 0.9}
+    s = _asked()
+    _turn(s, "8", Plan(intent="answer", move="feedback", judgement="wrong"))
+    _, move, _ = _turn(s, "9", Plan(intent="answer", move="feedback", judgement="wrong"))
+    assert move.action == Action.BACKTRACK and "Previous turn" not in world.grounded[1]["context"]
+
+
+HISTORY = [("learner", "what is a covalent bond?"), ("tutor", "Atoms share electrons. What do they share?"),
+           ("learner", "  "), ("tutor", "x" * 1500)]
+
+
+def test_chat_history_is_sent_as_chat_messages(world, monkeypatch):
+    monkeypatch.setenv("V2_HISTORY", "chat")
+    s = _asked()
+    g = policy.gather(None, SESSION, s, "8")
+    move = policy.apply(None, SESSION, s, Plan(intent="answer", move="feedback", judgement="wrong"), g)
+    responder.respond(s, move, "8", HISTORY)
+    sent = world.grounded[0]
+    assert sent["history"][:2] == [{"role": "user", "content": "what is a covalent bond?"},
+                                   {"role": "assistant", "content": "Atoms share electrons. What do they share?"}]
+    assert len(sent["history"]) == 3 and len(sent["history"][2]["content"]) == responder.HISTORY_TURN_CHARS
+    assert "Previous turn" not in sent["context"]                       # one form of history at a time
+
+
+@pytest.mark.parametrize("value", ["off", "previous", "bogus"])
+def test_chat_history_is_not_sent_unless_chat(world, monkeypatch, value):
+    monkeypatch.setenv("V2_HISTORY", value)
+    s = _asked()
+    g = policy.gather(None, SESSION, s, "8")
+    move = policy.apply(None, SESSION, s, Plan(intent="answer", move="feedback", judgement="wrong"), g)
+    responder.respond(s, move, "8", HISTORY)
+    assert world.grounded[0]["history"] is None
 
 
 def test_step_back_waits_until_the_learner_is_stuck(world):
