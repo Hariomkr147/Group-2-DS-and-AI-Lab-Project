@@ -155,7 +155,7 @@ def save(session: SessionRow, state: State) -> None:
         session.target_concept = main.concept_id if main else state.topic.concept_id
 
 
-def recent_turns(db: Session, session: SessionRow, limit: int = 8) -> list[tuple[str, str]]:
+def recent_turns(db: Session, session: SessionRow, limit: int = 100) -> list[tuple[str, str]]:
     """The last `limit` turns, oldest first, as (role, text) with role "learner" or "tutor"."""
     rows = db.execute(select(TurnRow.role, TurnRow.text).where(TurnRow.session_id == session.id)
                       .order_by(TurnRow.id.desc()).limit(limit)).all()

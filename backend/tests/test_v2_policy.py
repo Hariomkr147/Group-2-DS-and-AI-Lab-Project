@@ -41,7 +41,7 @@ def world(monkeypatch):
     monkeypatch.setattr(lm, "stats", lambda db, l, c, concept: (1 if concept in w.readiness else 0, 0))
     monkeypatch.setattr(lm, "readiness", lambda db, l, c, concept: w.readiness[concept])
     monkeypatch.setattr(policy.mastery_policy, "threshold", lambda db, concept: 0.7)
-    monkeypatch.setattr(st, "recent_turns", lambda db, session, limit=8: [])
+    monkeypatch.setattr(st, "recent_turns", lambda db, session, limit=100: [])
 
     def grounded(text, context, passage, *, mode="explain", previous_reply="", problem="", calculation="",
                  system=None, focus_query=None, history=None):
@@ -91,6 +91,7 @@ def test_no_step_back_without_graph_prerequisites(world, monkeypatch):
 
 # The chat that went wrong, through v2
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_wrong_number_is_judged_in_code_recorded_and_not_praised(world):
     world.qwen = "You're on the right track! Think about the bond between the two carbons. How many are there?"
     s = _asked()
@@ -102,6 +103,7 @@ def test_wrong_number_is_judged_in_code_recorded_and_not_praised(world):
     assert "counted the C-C bond twice" in world.grounded[0]["context"]
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_answer_key_never_shown_in_a_hint(world):
     world.qwen = "There are 7 bonds in all."
     s = _asked()
@@ -181,7 +183,7 @@ def test_chat_history_is_sent_as_chat_messages(world, monkeypatch):
     sent = world.grounded[0]
     assert sent["history"][:2] == [{"role": "user", "content": "what is a covalent bond?"},
                                    {"role": "assistant", "content": "Atoms share electrons. What do they share?"}]
-    assert len(sent["history"]) == 3 and len(sent["history"][2]["content"]) == responder.HISTORY_TURN_CHARS
+    assert len(sent["history"]) == 3 and sent["history"][2]["content"] == "x" * 1500   # sent whole
     assert "Previous turn" not in sent["context"]                       # one form of history at a time
 
 
@@ -254,6 +256,7 @@ def test_without_praise_keeps_negated_sentences():
 
 # Smoother replies
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_only_explain_gets_a_plain_explanation_without_filler(world):
     world.qwen = ("I understand you're frustrated. Let's try a different approach. Covalent bonds form when two "
                   "atoms share a pair of electrons. Carbon makes four of them.")
@@ -266,6 +269,7 @@ def test_only_explain_gets_a_plain_explanation_without_filler(world):
     assert "Socratic" not in sent["system"]                       # v2's own reply prompt, not v1's
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_question_only_explanation_is_replaced_by_textbook_sentences(world):
     world.qwen = "I understand you're frustrated. What do you think happens when two atoms share electrons?"
     s = st.State()

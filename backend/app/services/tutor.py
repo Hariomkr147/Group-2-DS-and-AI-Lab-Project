@@ -214,7 +214,7 @@ def _menu(pack, lead: str) -> str:
             f"Say, for example, “Teach me {pack.concepts[0].name}”, or ask “What is {pack.concepts[-1].name.lower()}?”").strip()
 
 
-def _history(db: Session, session: SessionRow, limit: int = 6) -> list[tuple[str, str]]:
+def _history(db: Session, session: SessionRow, limit: int = 100) -> list[tuple[str, str]]:
     rows = db.execute(select(TurnRow.role, TurnRow.text).where(TurnRow.session_id == session.id)
                       .order_by(TurnRow.id.desc()).limit(limit)).all()
     return [(role, text) for role, text in reversed(rows)]

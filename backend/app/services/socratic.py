@@ -108,7 +108,7 @@ def chat(question: Question | None, learner_text: str, history: list[tuple[str, 
     provider = os.environ.get("SOCRATIC_PROVIDER", DEFAULT_PROVIDER).strip().lower()
     if provider in TEMPLATES_ONLY:
         return None
-    recent = "\n".join(f"{'Student' if role == 'learner' else 'Tutor'}: {text}" for role, text in history[-6:])
+    recent = "\n".join(f"{'Student' if role == 'learner' else 'Tutor'}: {text}" for role, text in history)
     prompt = f"{recent}\nStudent: {learner_text}" if recent else learner_text   # whole turns: nothing is cut
     system = (CHAT_SYSTEM.format(situation=situation, question=question.text, answer=question.answer) if question
               else TALK_SYSTEM.format(situation=situation, topics=topics or "the course topics"))
@@ -366,6 +366,7 @@ REDIRECT_OFF_TOPIC = "That's outside this course. Ask me about a topic from your
 REDIRECT_ANSWER = "I won't give the final answer, but I'll guide you to it. Which step is unclear?"
 TeachingMode = Literal["explain", "hint", "guide", "review"]
 GROUNDED_SYSTEM = prompts.get("grounded", "system")
+GROUNDED_USER = prompts.get("grounded", "user")
 _TEACHING_GOALS = {mode: prompts.PROMPTS["grounded"]["goals"][mode] for mode in ("explain", "hint", "guide", "review")}
 _LOOK_IT_UP = re.compile(
     r"\b(?:refer to|look (?:up|at)|read|check|see)\s+(?:the |your )?(?:ncert |textbook )?"
@@ -449,11 +450,9 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, syst
         headers["Authorization"] = f"Bearer {key}"
     messages = [
         {"role": "system", "content": system or GROUNDED_SYSTEM.format(goal=_TEACHING_GOALS[mode])},
-        {"role": "user", "content": json.dumps(
-            # Sent whole: no part is cut. An input over the guard below is not sent at all.
-            {"textbook_passage": evidence, "topic_question": context, "student_message": question},
-            ensure_ascii=False,
-        )},
+        # Sent whole: no part is cut. An input over the guard below is not sent at all.
+        {"role": "user", "content": GROUNDED_USER.format(
+            reference_context=evidence.strip(), tutor_plan=context.strip(), student_question=question.strip())},
     ]
     past = list(history or [])
     tokens = estimated_tokens("".join(m["content"] for m in (*messages, *past)))
@@ -541,6 +540,10 @@ def grounded(question: str, context: str, passage: dict, *, mode: TeachingMode =
     solution = step_finder.arithmetic_value(calculation.replace("−", "-")) if calculation else None
     _HOSTED_FAILURE.set("")
     reply = _hosted_call(question, context, evidence, mode, system, history)
+    # OUTPUT_LEAK_GUARD off (the default): the Socratic model's reply is sent as written. The checks and the fixed
+    # or textbook text below are used only when the guard is on, or when the model gave no reply at all.
+    if reply and not guardrails.leak_guard_enabled():
+        return reply, "hosted", ""
     # Output guard for every mode: the exercise detector can miss a word problem, so check the reply itself.
     leaked = bool(reply) and guardrails.leaks_result(reply, problem or question)
     if not reply:

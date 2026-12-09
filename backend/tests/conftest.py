@@ -44,6 +44,12 @@ from app.main import app
 from app.security import limiter
 
 
+@pytest.fixture
+def output_guard_on(monkeypatch):
+    """OUTPUT_LEAK_GUARD=on, for tests of the reply guards and fallbacks (off by default: the reply is sent as written)."""
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", "on")
+
+
 @pytest.fixture(autouse=True)
 def fake_conversation_classifier(monkeypatch):
     """The conversation classifier is a model call; tests use fixed labels instead (tests/fake_classifier.py)."""

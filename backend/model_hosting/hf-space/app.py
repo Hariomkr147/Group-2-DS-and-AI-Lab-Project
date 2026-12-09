@@ -23,7 +23,7 @@ BASE_REVISION = os.getenv("QWEN_BASE_REVISION") or adapter.revision or {
     "Qwen/Qwen3.5-4B": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
 }.get(BASE_ID)
 MAX_NEW_TOKENS = 96     # same limit as the Kaggle hosting notebook
-MAX_HISTORY = 12        # earlier turns are dropped so the prompt stays short
+MAX_HISTORY = 100       # earlier turns are dropped so the prompt stays bounded
 
 # The prompt the model was fine-tuned on. Keep the wording.
 SYSTEM_TEMPLATE = (

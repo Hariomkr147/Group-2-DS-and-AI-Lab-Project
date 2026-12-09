@@ -5,11 +5,15 @@ with v2's own system prompt ([v2].grounded and [v2.goals] in prompts.toml; v1 ke
 back to a textbook sentence or a fixed prompt when the model is down or its draft fails a check (states the result,
 says "look it up", repeats itself). v2 puts the move's brief in that context line, so Qwen knows why it is teaching
 this (for example, a step back the learner did not ask for). V2_HISTORY (history_mode) can also give it the earlier
-chat: the previous exchange inside that context line, or the recent turns as chat messages. It adds these guards:
+chat: the previous exchange inside that context line, or the recent turns as chat messages.
+
+With OUTPUT_LEAK_GUARD off (the default), Qwen's reply is sent as written and guards 1 to 3 (and socratic.grounded's
+own checks) are skipped; fixed text is used only when the model gives no reply. With it on, it adds these guards:
   1. An answer the move hides (the pending question's key) never appears: the draft becomes a clue.
   2. Filler openers ("I understand you're frustrated.", "Let's try a different approach.") are removed, and an
      explanation that is left with no teaching statement, only a question, is replaced by textbook sentences.
   3. After a wrong answer, praise ("on the right track", "correct") is removed.
+Always:
   4. A question with an answer key ends the reply word for word, in place of Qwen's own closing question, so the
      next answer is judged against the question the learner actually saw.
   5. The code-written lead (the verdict, a step back) goes first.
@@ -70,6 +74,9 @@ def _unsourced(move: Move, text: str, history: list[dict]) -> tuple[str, str | N
                "an explanation without a textbook passage: no section matched")
     reply, why = socratic.converse(text, f"Topic: none open\nTutor plan: {move.brief}", _GOALS["unsourced_passage"],
                                    _SYSTEM.format(goal=_GOALS[move.goal]), history)
+    if reply and reply.strip() and not guardrails.leak_guard_enabled():     # OUTPUT_LEAK_GUARD off: sent as written
+        trace.emit("generation", "Reply ready", "written by our fine-tuned Qwen, without a textbook passage")
+        return reply.strip(), "hosted"
     kept = without_filler(reply or "")
     if kept and guardrails.leaks_result(kept, text):
         kept, why = "", "the draft stated the result"
@@ -107,16 +114,18 @@ def _written(st: State, move: Move, text: str, history: list[dict]) -> tuple[str
                                                previous_reply=st.last_reply, focus_query=focus_query,
                                                system=_SYSTEM.format(goal=_GOALS[move.goal or move.mode]),
                                                history=history or None)
-    if generation == "hosted":
+    # OUTPUT_LEAK_GUARD off (the default): Qwen's reply is sent as written, with no filler, answer or praise edits.
+    guard = guardrails.leak_guard_enabled()
+    if guard and generation == "hosted":
         kept = without_filler(reply)
         if move.mode == "explain" and not move.goal and not teaches(kept):
             reply, generation = _from_passage(move.passage), "extractive"
             why = "the draft only asked a question, so sentences from the textbook passage were used"
         else:
             reply = kept or reply
-    if any(shows(reply, key) for key in move.hidden):
+    if guard and any(shows(reply, key) for key in move.hidden):
         reply, generation, why = _clue(title), "extractive", "the draft showed the answer, so a fixed clue was used"
-    if move.judgement == "wrong":
+    if guard and move.judgement == "wrong":
         kept = without_praise(reply)
         if kept != reply:
             trace.emit("output_check", "Output guardrail", "praise for a wrong answer was removed")
@@ -128,8 +137,6 @@ def _written(st: State, move: Move, text: str, history: list[dict]) -> tuple[str
     return reply, generation
 
 
-PREVIOUS_TURN_CHARS = 600            # per side: replies are a few sentences; a pasted essay is cut
-HISTORY_TURN_CHARS = 1000            # per turn in chat history
 HISTORY_MODES = ("off", "previous", "chat")
 
 
@@ -137,7 +144,7 @@ def history_mode() -> str:
     """V2_HISTORY: what the reply model sees of the earlier chat (the planner reads the recent chat either way).
       off       nothing (the default)
       previous  the last exchange on the same topic, as "Previous turn:" lines inside topic_question
-      chat      the recent turns (policy.gather's, up to 8) as real user/assistant messages before this one
+      chat      the recent turns (policy.gather's, up to 100) as real user/assistant messages before this one
     Off by default, for an ablation. An unknown value counts as off."""
     mode = os.getenv("V2_HISTORY", "off").strip().lower()
     return mode if mode in HISTORY_MODES else "off"
@@ -148,7 +155,7 @@ def chat_history(turns) -> list[dict]:
     The tutor's turns are the replies as shown, verdicts and planned questions included."""
     if history_mode() != "chat":
         return []
-    return [{"role": "user" if role == "learner" else "assistant", "content": text.strip()[-HISTORY_TURN_CHARS:]}
+    return [{"role": "user" if role == "learner" else "assistant", "content": text.strip()}
             for role, text in turns if text and text.strip()]
 
 
@@ -157,7 +164,7 @@ def previous_turn(st: State) -> str:
     this topic (a new topic or a step back is not a continuation, as in v1)."""
     if not (history_mode() == "previous" and st.last_reply and st.topic and st.last_topic == st.topic.passage_id):
         return ""
-    student, tutor = (" ".join(s.split())[-PREVIOUS_TURN_CHARS:] for s in (st.last_message, st.last_reply))
+    student, tutor = (" ".join(s.split()) for s in (st.last_message, st.last_reply))
     return f"Previous turn:\nStudent: {student}\nTutor: {tutor}"
 
 
@@ -174,7 +181,8 @@ def lead_in(st: State, move: Move, text: str) -> str:
                                    _SYSTEM.format(goal=_GOALS["lead_in"]))
     kept = [s for s in _SENTENCE.split(without_filler(reply or "")) if s.strip() and "?" not in s]
     lead = " ".join(kept[:LEAD_SENTENCES]).strip()
-    if lead and (any(shows(lead, key) for key in move.hidden) or guardrails.leaks_result(lead, text)):
+    if lead and guardrails.leak_guard_enabled() and (any(shows(lead, key) for key in move.hidden)
+                                                     or guardrails.leaks_result(lead, text)):
         lead, why = "", "the draft showed an answer"
     elif reply and not lead:
         why = "the draft had no statement to keep"

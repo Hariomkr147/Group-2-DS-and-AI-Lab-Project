@@ -194,7 +194,10 @@ def test_history_is_sent_as_chat_turns_between_system_and_message(monkeypatch, u
     roles = [m["role"] for m in seen["messages"]]
     assert roles == ["system", "user", "assistant", "user"]
     assert seen["messages"][1:3] == history
-    assert json.loads(seen["messages"][3]["content"])["student_message"] == "and water?"
+    sent = seen["messages"][3]["content"]
+    assert "<student_question>\nand water?\n</student_question>" in sent
+    assert "<reference_context>\nPlants make food using sunlight.\n</reference_context>" in sent
+    assert "<tutor_plan>\nTopic: Photosynthesis\n</tutor_plan>" in sent
 
 
 @pytest.mark.parametrize("url", ["https://model.example", "https://model-demo.hf.space"])
