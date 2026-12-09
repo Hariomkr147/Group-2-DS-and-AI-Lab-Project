@@ -2,6 +2,7 @@
 from fractions import Fraction
 from functools import lru_cache
 import logging
+import os
 from pathlib import Path
 import re
 
@@ -132,9 +133,18 @@ def likely_results(problem: str) -> set[Fraction]:
     return results - set(numbers) - {Fraction(0), Fraction(1)}
 
 
+def leak_guard_enabled() -> bool:
+    """OUTPUT_LEAK_GUARD=on turns on leaks_result. Off by default: it flags any reply number that matches a sum,
+    product or difference of the problem's numbers, so a worked textbook example often trips it. The check of the
+    stored expected answer (leaks_answer) stays on either way."""
+    return os.getenv("OUTPUT_LEAK_GUARD", "off").strip().lower() in ("on", "1", "true", "yes")
+
+
 def leaks_result(reply: str, problem: str) -> bool:
     """True when the reply states a likely result of the student's problem (see likely_results). Works without a
-    known answer, so it also guards free-form NCERT questions."""
+    known answer, so it also guards free-form NCERT questions. Always False unless leak_guard_enabled()."""
+    if not leak_guard_enabled():
+        return False
     results = likely_results(problem)
     leaked = bool(results) and any(value in results for value in _values(reply))
     if leaked:

@@ -490,6 +490,7 @@ class _ProblemModel:
 
 def test_word_problem_answer_is_blocked_even_when_the_exercise_detector_misses_it(ncert_client, monkeypatch):
     """Regression: the model said 'gives 30' to this word problem in explain mode. Classifier off, regex misses."""
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", "on")
     passage = _fta_passage()
     monkeypatch.setattr(ncert, "rank", lambda *args, **kwargs: [passage])
     monkeypatch.setattr(ncert, "cited_passage", lambda *args: passage)
@@ -542,7 +543,8 @@ def test_problem_classifier_is_off_with_templates():
     ("2, 3 and 7 are primes, so 42 = 2 x 3 x 7.", "What is a prime number?", False),  # no problem numbers
     ("Each group has 4 items.", "What is 24 ÷ 6?", True),
 ])
-def test_leaks_result_needs_no_stored_answer(reply, problem, leaks):
+def test_leaks_result_needs_no_stored_answer(reply, problem, leaks, monkeypatch):
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", "on")
     from app.services import guardrails
     assert guardrails.leaks_result(reply, problem) is leaks
 

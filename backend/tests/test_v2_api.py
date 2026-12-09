@@ -216,6 +216,7 @@ def test_study_question_with_no_topic_is_taught_without_a_passage(v2):
 @pytest.mark.parametrize("draft", ["1 + 1 is 2.", "How many do you think?", None])
 def test_unsourced_reply_that_states_the_result_or_only_asks_gets_the_fixed_reply(v2, monkeypatch, draft):
     from app.services.v2 import policy
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", "on")
     monkeypatch.setattr(socratic, "_hosted", lambda *a, **kw: draft)        # None: the model is down
     out = v2("what is 1 + 1?", plan=UNSOURCED_PLAN)
     assert out["reply"] == policy.UNSOURCED_FALLBACK
