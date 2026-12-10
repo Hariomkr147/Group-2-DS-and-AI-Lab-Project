@@ -1,0 +1,124 @@
+/* Polish layer: loads AFTER styles.css, only restyles. No class names or JSX changed.
+   To undo: delete the import line in main.jsx. */
+
+:root {
+  --display: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --body: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --accent-2: #8b5cf6;
+  --shadow-sm: 0 1px 2px rgba(28, 39, 75, .05), 0 2px 8px rgba(28, 39, 75, .04);
+  --shadow-md: 0 10px 30px rgba(28, 39, 75, .09);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+body {
+  background:
+    radial-gradient(900px 420px at 85% -80px, color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%),
+    var(--paper);
+  background-attachment: fixed;
+}
+
+/* header: sticky, frosted */
+.site-header {
+  position: sticky;
+  top: 0;
+  background: color-mix(in srgb, var(--sheet) 82%, transparent);
+  backdrop-filter: saturate(1.4) blur(12px);
+  -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  box-shadow: 0 1px 0 var(--line);
+}
+.book-mark {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* buttons */
+button { border-radius: 11px; }
+button:hover:not(:disabled) { transform: translateY(-1px); }
+button:active:not(:disabled) { transform: translateY(0); }
+.primary {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+}
+.primary:hover:not(:disabled) {
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* inputs */
+input, textarea, select { border-radius: 11px; transition: border-color .18s, box-shadow .18s; }
+input:focus, textarea:focus, select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent);
+  outline: none;
+}
+
+/* cards */
+.reference > details, .course-rail, .chat-history {
+  border-radius: 16px;
+  transition: box-shadow .2s var(--ease), border-color .2s var(--ease);
+}
+.reference > details:hover { box-shadow: var(--shadow-md); }
+.reference > details[open] { border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
+.concept { transition: background .15s, transform .15s; }
+.concept:hover { background: var(--wash); }
+.concept[aria-current="true"] { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* chat */
+.transcript { scroll-behavior: smooth; }
+.turn:not(.learner) {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px 16px 16px 16px;
+  padding: .85rem 1.1rem;
+  box-shadow: var(--shadow-sm);
+  animation: rise .28s var(--ease) both;
+}
+.turn.learner {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 28%, transparent);
+  animation: rise .28s var(--ease) both;
+}
+.turn.learner a, .turn.learner .turn-label { color: #fff; }
+.chat-empty { text-align: center; }
+.chat-empty h2 { font-size: clamp(1.5rem, 2.4vw, 2rem); }
+
+.composer {
+  position: sticky;
+  bottom: 0;
+  background: color-mix(in srgb, var(--sheet) 90%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 -8px 24px rgba(28, 39, 75, .05);
+}
+.composer textarea { border-radius: 14px; }
+
+/* mastery bars */
+.mastery-meter { height: .55rem; }
+.mastery-meter i { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.mastered { color: #1f9d63; font-weight: 700; }
+
+/* login */
+.login-intro h1 {
+  background: linear-gradient(135deg, var(--ink), var(--accent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.login-form {
+  border-radius: 22px;
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--line);
+}
+
+/* details */
+.view-switch > button { border-radius: 10px; }
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+* { scrollbar-width: thin; scrollbar-color: var(--field) transparent; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .turn, .turn.learner, .turn:not(.learner) { animation: none; }
+  button:hover:not(:disabled) { transform: none; }
+}
