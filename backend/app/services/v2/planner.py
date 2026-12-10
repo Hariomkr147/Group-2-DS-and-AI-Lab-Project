@@ -32,6 +32,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from ... import prompts
+from ...request_log import log_planner_body
 from .. import guardrails, llm, trace
 from .state import Move, State, Topic
 
@@ -304,9 +305,13 @@ def _propose(inp: PlanInput, repair: Attempt | None = None) -> tuple[Plan | None
     if provider in OFF:
         _report_model("off", f"{ENV}={provider or 'unset'}, so the rules plan")
         return None, "off", None
+    prompt = _prompt(inp, repair)
+    log_planner_body(provider, {"model": model_name(), "repair": repair is not None,
+                                "config": {"system_instruction": SYSTEM, "max_output_tokens": MAX_TOKENS},
+                                "contents": json.loads(prompt)})
     started = time.perf_counter()
     try:
-        reply = llm.get_provider(provider).generate(_prompt(inp, repair), SYSTEM, MAX_TOKENS)
+        reply = llm.get_provider(provider).generate(prompt, SYSTEM, MAX_TOKENS)
     except Exception as error:         # down, quota, bad key, not configured
         elapsed_ms = _ms(started)
         failure = f"call failed ({type(error).__name__})"

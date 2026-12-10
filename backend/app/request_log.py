@@ -11,6 +11,9 @@ Times run until the response starts; for a streamed reply that is the first chun
     app.qwen_body debugging only, off by default: QWEN_LOG_BODY=on logs the JSON body of each request to our
                   Qwen model (the prompt, textbook passage, chat history and learner message). Never headers, so
                   the API key stays out. Bodies hold learner messages: keep it off in production.
+    app.planner_body debugging only, off by default: PLANNER_LOG_BODY=on logs each request to the v2 planner model
+                  (Gemini by default): model, system instruction, max output tokens and the JSON prompt (state,
+                  recent chat, message, options, allowed moves, answer key). Keep it off in production.
 """
 import json
 import logging
@@ -24,14 +27,27 @@ from starlette.requests import Request
 access_log = logging.getLogger("app.access")
 outbound_log = logging.getLogger("app.outbound")
 body_log = logging.getLogger("app.qwen_body")
+planner_body_log = logging.getLogger("app.planner_body")
+
+
+def _on(var: str) -> bool:
+    return os.getenv(var, "off").strip().lower() in ("on", "1", "true", "yes")
 
 
 def log_qwen_body(url: str, body: dict) -> None:
     """Log a request body sent to the Qwen model when QWEN_LOG_BODY=on (see the module docstring). The body is
     printed as sent, as indented JSON; a Gradio call's history argument stays a JSON string, as it is sent."""
-    if os.getenv("QWEN_LOG_BODY", "off").strip().lower() not in ("on", "1", "true", "yes"):
+    if not _on("QWEN_LOG_BODY"):
         return
     body_log.info("POST %s body:\n%s", _clean(url), json.dumps(body, ensure_ascii=False, indent=2))
+
+
+def log_planner_body(provider: str, body: dict) -> None:
+    """Log a request sent to the v2 planner model when PLANNER_LOG_BODY=on (see the module docstring), as
+    indented JSON. The prompt is a JSON string when sent; it is shown parsed here so it is readable."""
+    if not _on("PLANNER_LOG_BODY"):
+        return
+    planner_body_log.info("planner request (%s):\n%s", provider, json.dumps(body, ensure_ascii=False, indent=2))
 
 
 def _ms(start: float) -> int:

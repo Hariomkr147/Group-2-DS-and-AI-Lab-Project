@@ -35,6 +35,7 @@ os.environ["V2_PLANNER_PROVIDER"] = "templates"  # no Gemini calls unless a test
 os.environ["V2_PLAN_LOG"] = ""
 os.environ["V2_HISTORY"] = "off"  # history tests turn it on themselves (blocks a value from backend/.env)
 os.environ["QWEN_LOG_BODY"] = "off"
+os.environ["PLANNER_LOG_BODY"] = "off"
 
 import pytest
 from fastapi.testclient import TestClient
