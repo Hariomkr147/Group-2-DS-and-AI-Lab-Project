@@ -4,3 +4,17 @@ __pycache__/
 
 # v2 planner log (V2_PLAN_LOG): holds learner messages
 backend/logs/
+
+# Local environments and build output
+.venv/
+node_modules/
+dist/
+.ipynb_checkpoints/
+
+# Secrets (keep .env.example)
+.env
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

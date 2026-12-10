@@ -87,9 +87,9 @@ cd backend && uv run pytest -q    # 468 passed, 1 skipped
 | `frontend/` | React app, browser tests and the design system |
 | `Ncert Extraction Notebook/` | Six notebooks that turn the NCERT PDFs into the pgvector corpus |
 | `Pilot M3/` | Earlier NCERT pilot pipeline, retrieval evaluation and prerequisite-graph pilot |
-| `docs/milestone-1/` … `docs/milestone-6/` | Reports, presentations and work logs for each stage (`docs/milestone 4/` has a space in its name) |
-| `notes/` | Each member's working notebooks (fine-tuning, knowledge tracing, prerequisite graph) |
-| `ai-log/` | AI usage logs, kept under the rules in [`AGENTS.md`](AGENTS.md) |
+| [`docs/`](docs/) | Reports, presentations and work logs for each stage, with an [index](docs/README.md) |
+| [`notes/`](notes/) | Each member's working notebooks (fine-tuning, knowledge tracing, prerequisite graph), with an [index](notes/README.md) |
+| [`ai-log/`](ai-log/) | AI usage logs, kept under the rules in [`AGENTS.md`](AGENTS.md) |
 | `Bonus Assignment/` | Study Desk, a separate Universal AI Tutor prototype ([README](Bonus%20Assignment/README.md)) |
 
 ## Final deliverables
