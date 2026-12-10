@@ -21,7 +21,7 @@ from .db import Base, CourseRow, SessionLocal, engine
 from .routers import auth, courses, learners, llm, practice, search, sessions
 from .sample_pack import SAMPLE_PACK
 from .security import check_config, current_user
-from .services import course_store, mastery_policy, ncert
+from .services import akt, course_store, mastery_policy, ncert
 
 # Root stays at WARNING so libraries (httpx, transformers) stay quiet; app.* loggers print INFO.
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s:     %(name)s - %(message)s")
@@ -47,6 +47,8 @@ async def lifespan(app: FastAPI):
             db.add(CourseRow(id=ncert.COURSE_ID, title=ncert.COURSE_TITLE, subject="maths and science"))
             db.commit()
         mastery_policy.seed(db)   # default per-concept thresholds; rows edited in the database are kept
+        if os.environ.get("KT_MODEL", "").lower() == "akt":
+            akt.reload_map()   # load AKT (torch, weights, concept map) at startup
     yield
 
 
