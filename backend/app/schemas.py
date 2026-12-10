@@ -130,6 +130,16 @@ class SessionCreate(BaseModel):
     chapter: Chapter | None = None
 
 
+class SessionScope(BaseModel):
+    """Where an NCERT session searches the textbooks. A field left empty is not filtered on: no chapter searches the
+    whole class and subject, no class every class, nothing at all the whole corpus. A chapter needs its book, class
+    and subject."""
+    grade: int | None = Field(default=None, ge=6, le=10)
+    subject: Literal["maths", "science"] | None = None
+    book_code: str | None = Field(default=None, min_length=1, max_length=80)
+    chapter: int | None = None
+
+
 class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     new_topic: bool = False
@@ -185,6 +195,7 @@ class SessionInfo(BaseModel):
     course_id: str
     target_concept: str | None = None
     current_concept: str | None = None
+    scope: SessionScope | None = None        # NCERT sessions: where the textbook search looks
     history: list[Turn] = Field(default_factory=list)
 
 

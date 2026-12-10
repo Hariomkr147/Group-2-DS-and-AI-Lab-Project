@@ -31,7 +31,7 @@ if (!token) {
   try { token = sessionStorage.getItem(TOKEN_KEY); } catch { /* storage blocked */ }
 }
 
-export async function api(path, body, signal) {
+export async function api(path, body, signal, method = body === undefined ? 'GET' : 'POST') {
   const sentToken = auth.token;
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -41,7 +41,7 @@ export async function api(path, body, signal) {
   let data;
   try {
     response = await fetch(`/api${path}`, {
-      method: body === undefined ? 'GET' : 'POST',
+      method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: signal ? AbortSignal.any([signal, deadline]) : deadline,

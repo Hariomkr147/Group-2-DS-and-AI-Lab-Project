@@ -308,6 +308,31 @@ def test_topic_options_widen_to_every_class_of_the_subject(world, monkeypatch):
     assert [o.topic.passage_id for o in options] == ["p-add"]
 
 
+def test_topic_options_search_the_chapter_first_then_widen_one_step_at_a_time(world, monkeypatch):
+    searched = []
+    early = _row("p-add", "1.2 ADDITION", grade=6, book="femh1", score=0.9)
+
+    def rank(text, filters, limit=5, chapters=False):
+        searched.append(dict(filters))
+        return [] if "grade" in filters else [early]
+    monkeypatch.setattr(policy.ncert, "rank", rank)
+    scope = {"grade": 10, "subject": "maths", "book_code": "jemh1", "chapter": 1}
+    options = policy._topic_options("what is 1 + 1?", scope, st.State())
+    assert searched == [scope, {"grade": 10, "subject": "maths"}, {"subject": "maths"}]
+    assert [o.topic.passage_id for o in options] == ["p-add"]
+
+
+@pytest.mark.parametrize("scope, ladder", [
+    ({"grade": 10, "subject": "maths"}, [{"grade": 10, "subject": "maths"}, {"subject": "maths"}]),
+    ({"grade": 10, "subject": None}, [{"grade": 10}, {}]),              # the learner removed the subject
+    ({"grade": None, "subject": "maths"}, [{"subject": "maths"}]),
+    ({}, [{}]),                                                          # everything removed: the whole corpus
+    ({"grade": 10, "subject": "maths", "chapter": 1}, [{"grade": 10, "subject": "maths"}, {"subject": "maths"}]),
+])
+def test_search_scopes(scope, ladder):
+    assert policy.search_scopes(scope) == ladder
+
+
 def test_topic_options_do_not_widen_when_the_class_has_a_match(world, monkeypatch):
     searched = []
 

@@ -22,6 +22,11 @@ const STAGE_KIND = {
   generation: ['model', 'Model'], reply: ['model', 'Reply'],
 };
 
+// Where a reply's textbook passage came from, which may lie outside the chat's search scope after a wider search.
+function sourceScope(chapter) {
+  return `From Class ${chapter.grade} · ${chapter.subject === 'maths' ? 'Maths' : 'Science'} · Chapter ${chapter.chapter}`;
+}
+
 function Steps({ steps, live }) {
   return (
     <ol className={`trace-steps${live ? ' live' : ''}`}>
@@ -76,7 +81,8 @@ export default function Chat({ session, pending, sending, steps = [], startupErr
             <div className="turn-content"><RichText text={turn.text} /></div>
             {turn.detail?.wrong_step && <p className="feedback">Check step {turn.detail.wrong_step} of your working.</p>}
             {turn.detail?.misconception && <p className="feedback">Possible sticking point · {turn.detail.misconception.replaceAll('_', ' ')}</p>}
-            {turn.detail?.resource && <div className="citation"><Icon name="book" /><SourceLink resource={turn.detail.resource} /></div>}
+            {turn.detail?.resource && <div className="citation"><Icon name="book" /><SourceLink resource={turn.detail.resource} />
+              {turn.detail.chapter && <span className="source-scope">{sourceScope(turn.detail.chapter)}</span>}</div>}
             {turn.steps?.length > 0 && <details className="trace">
               <summary>How this reply was made · {turn.steps.length} steps</summary>
               <Steps steps={turn.steps} />

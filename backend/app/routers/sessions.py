@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import CourseRow, SessionLocal, SessionRow, TurnDetailRow, TurnRow, TurnStepRow, get_db
-from ..schemas import MessageIn, SessionCreate, SessionInfo, TutorReply, Turn
+from ..schemas import MessageIn, SessionCreate, SessionInfo, SessionScope, TutorReply, Turn
 from ..security import current_user, limit_messages
 from ..services import course_store, ncert, trace, tutor
 from ..services.v2 import tutor as tutor_v2
@@ -33,8 +33,10 @@ def _info(db: Session, s: SessionRow) -> SessionInfo:
                        .outerjoin(TurnDetailRow, TurnDetailRow.turn_id == TurnRow.id)
                        .outerjoin(TurnStepRow, TurnStepRow.turn_id == TurnRow.id)
                        .where(TurnRow.session_id == s.id).order_by(TurnRow.id))
+    scope = (SessionScope.model_validate((s.pending or {}).get("scope") or {})
+             if s.course_id == ncert.COURSE_ID else None)
     return SessionInfo(session_id=s.id, learner_id=s.learner_id, course_id=s.course_id,
-                       target_concept=s.target_concept, current_concept=s.current_concept,
+                       target_concept=s.target_concept, current_concept=s.current_concept, scope=scope,
                        history=[Turn(role=t.role, text=t.text, detail=detail, request_id=request_id, steps=steps)
                                 for t, detail, request_id, steps in turns])
 
@@ -81,6 +83,26 @@ def previous_chats(before: int | None = Query(None, gt=0), db: Session = Depends
 @router.get("/{session_id}", response_model=SessionInfo)
 def get_session(session_id: str, db: Session = Depends(get_db)):
     return _info(db, _get(db, session_id))
+
+
+@router.patch("/{session_id}/scope", response_model=SessionScope)
+def set_scope(session_id: str, body: SessionScope, db: Session = Depends(get_db),
+              user: str = Depends(current_user)):
+    """Change where an NCERT session searches, keeping the chat: widen it (the learner removed a scope tag) or set
+    another class, subject or chapter (picked in the lesson form). A chapter needs its book, class and subject, and
+    the book must be that class and subject's. The open topic stays open; the next new question searches here."""
+    s = _get(db, session_id, for_update=True)
+    if s.course_id != ncert.COURSE_ID:
+        raise HTTPException(400, "Only textbook sessions have a search scope.")
+    new = body.model_dump()
+    if (new["chapter"] is None) != (new["book_code"] is None) or (
+            new["chapter"] is not None and (new["grade"] is None or new["subject"] is None)):
+        raise HTTPException(422, "A chapter needs its book, class and subject: remove the chapter first.")
+    if new["book_code"] is not None and ncert.book_of(new["book_code"]) != (new["grade"], new["subject"]):
+        raise HTTPException(422, "That book is not in this class and subject.")
+    s.pending = {**(s.pending or {}), "scope": {k: v for k, v in new.items() if v is not None}}   # reassign: JSON column
+    db.commit()
+    return SessionScope.model_validate(new)
 
 
 def _turn(db: Session, session_id: str, body: MessageIn, user: str,

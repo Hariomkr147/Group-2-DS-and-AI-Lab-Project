@@ -166,7 +166,15 @@ summary::marker { color: var(--accent); }
 .turn-content, .source-text, .question { white-space: pre-wrap; overflow-wrap: anywhere; }
 .turn-content { line-height: 1.65; }
 .math-block { display: block; overflow: auto; padding-block: .2rem; }
-.citation { display: flex; gap: .5rem; align-items: flex-start; margin-top: .65rem; font-size: .9rem; color: var(--quiet); }
+.citation { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; margin-top: .65rem; font-size: .9rem; color: var(--quiet); }
+.source-scope { border: 1px solid var(--line); border-radius: 999px; padding: 0 .55rem; font-size: .8rem; }
+.scope-tags { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .6rem clamp(1rem, 3vw, 1.9rem); border-bottom: 1px solid var(--line); font-size: .875rem; }
+.scope-tags-label { color: var(--quiet); margin-right: .15rem; }
+.scope-tag { display: inline-flex; align-items: center; gap: .2rem; background: var(--wash); border: 1px solid var(--line); border-radius: 999px; padding: .1rem .3rem .1rem .65rem; min-height: 1.9rem; }
+.scope-tag:not(:has(button)) { padding-right: .65rem; }
+.scope-tag button { min-height: 0; padding: 0 .4rem; border: 0; background: none; color: var(--quiet); font-size: 1rem; line-height: 1.4; }
+.scope-tag button:hover:not(:disabled) { color: var(--ink); }
+.scope-tags .inline-error { flex-basis: 100%; }
 .feedback { margin-top: .4rem; font-size: .94rem; color: var(--accent); }
 .trace { margin-top: .6rem; font-size: .88rem; color: var(--quiet); }
 .trace summary { cursor: pointer; width: fit-content; }

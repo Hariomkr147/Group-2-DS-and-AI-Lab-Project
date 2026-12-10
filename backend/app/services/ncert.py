@@ -484,11 +484,17 @@ def chapter_title(scope: dict) -> str:
     return _CHAPTER_TITLES.get(scope.get("book_code"), {}).get(str(scope.get("chapter")), "") or ""
 
 
+def book_of(code: str) -> tuple[int, str] | None:
+    """The class and subject of an NCERT book code, None for a code that is not one. Codes start with the class
+    (f = 6 ... j = 10); maths books are gp/mh, science cu/sc (e.g. jemh1 is Class 10 maths)."""
+    if len(code) < 4 or not "f" <= code[0] <= "j":
+        return None
+    subject = {"gp": "maths", "mh": "maths", "cu": "science", "sc": "science"}.get(code[2:4])
+    return (ord(code[0]) - ord("a") + 1, subject) if subject else None
+
+
 def chapter_count(grade: int, subject: str) -> int:
-    """Chapters in a class and subject across its books, from the titles file (0 if it lists none).
-    NCERT book codes start with the class (f = 6 ... j = 10); maths books are gp/mh, science cu/sc."""
-    def book_of(code: str) -> tuple[int, str]:
-        return ord(code[0]) - ord("a") + 1, "maths" if code[2:4] in ("gp", "mh") else "science"
+    """Chapters in a class and subject across its books, from the titles file (0 if it lists none)."""
     return sum(len(titles) for code, titles in _CHAPTER_TITLES.items() if book_of(code) == (grade, subject))
 
 

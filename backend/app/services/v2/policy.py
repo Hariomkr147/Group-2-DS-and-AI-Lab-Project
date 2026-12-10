@@ -146,29 +146,53 @@ def _comparison_option(text: str, filters: dict) -> Option | None:
     return Option(kind="topic", topic=topic, excerpt=excerpt[:planner.OPTION_CHARS])
 
 
+def search_scopes(scope: dict) -> list[dict]:
+    """Where to search for a topic, narrowest first: the session's scope (the learner can widen it, see
+    routers/sessions.widen_scope), then without its chapter, then without its class. The subject is never dropped
+    here: a learner who wants both subjects removes it from the scope."""
+    filters = {k: scope[k] for k in ("grade", "subject", "book_code", "chapter") if scope.get(k) is not None}
+    if filters.get("book_code") is None or filters.get("chapter") is None:
+        filters.pop("book_code", None)
+        filters.pop("chapter", None)
+    ladder = [filters]
+    if "chapter" in filters:                                  # the whole class and subject
+        ladder.append({k: v for k, v in filters.items() if k in ("grade", "subject")})
+    if "grade" in filters:                                    # the same subject in every class
+        ladder.append({k: v for k, v in filters.items() if k == "subject"})
+    return ladder
+
+
+def scope_words(filters: dict) -> str:
+    """"Class 10 maths, chapter 1", "Class 10 maths", "maths in every class", "every class and subject"."""
+    subject = filters.get("subject")
+    if filters.get("grade"):
+        where = f"Class {filters['grade']} {subject or 'maths and science'}"
+        return f"{where}, chapter {filters['chapter']}" if filters.get("chapter") else where
+    return f"{subject} in every class" if subject else "every class and subject"
+
+
 def _topic_options(text: str, scope: dict, st: State) -> list[Option]:
-    filters = {k: scope[k] for k in ("grade", "subject") if scope.get(k)}
-    compared = _comparison_option(text, filters)
-    try:
-        rows = ncert.rank(text, filters, limit=TOPIC_OPTIONS * 2)
-    except HTTPException:
-        return [compared] if compared else []
+    ladder = search_scopes(scope)
+    trace.emit("retrieval", "Search scope", scope_words(ladder[0]))
+    # A comparison's two sides are often in different chapters, so it searches the class and subject, not the chapter.
+    compared = _comparison_option(text, {k: v for k, v in ladder[0].items() if k in ("grade", "subject")})
     seen, options = {st.topic.heading} if st.topic else set(), []
     if compared and compared.topic != st.topic:               # first: the rule planner teaches the first topic
         options.append(compared)
         seen.add(compared.topic.heading)
-    found = _add_topics(options, seen, rows, ncert.scoped(filters))
-    if not found and "grade" in filters:
-        # Nothing in the chosen class: the same subject in every class (a basic question may be taught earlier).
-        # Unscoped, so ncert.band is stricter and a middling match asks "Do you mean ...?" before opening.
-        wider = {k: v for k, v in filters.items() if k != "grade"}
+    for step, filters in enumerate(ladder):
+        # Nothing in the narrower scope: a wider one (a basic question may be taught earlier, or in another chapter).
+        # Without a class and subject, ncert.band is stricter and a middling match asks "Do you mean ...?" first.
         try:
-            rows = ncert.rank(text, wider, limit=TOPIC_OPTIONS * 2)
+            rows = ncert.rank(text, filters, limit=TOPIC_OPTIONS * 2)
         except HTTPException:
-            rows = []
-        found = _add_topics(options, seen, rows, ncert.scoped(wider))
-        trace.emit("retrieval", "Wider search", f"nothing in Class {filters['grade']}, so every class of "
-                   f"{filters.get('subject') or 'every subject'}: {found} topic{'s' if found != 1 else ''} found")
+            return options
+        found = _add_topics(options, seen, rows, ncert.scoped(filters))
+        if step:
+            trace.emit("retrieval", "Wider search", f"nothing in {scope_words(ladder[step - 1])}, so "
+                       f"{scope_words(filters)}: {found} topic{'s' if found != 1 else ''} found")
+        if found:
+            break
     return options
 
 

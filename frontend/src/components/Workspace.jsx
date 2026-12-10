@@ -30,7 +30,15 @@ export default function Workspace({ user }) {
     return () => controller.abort();
   }, [retry]);
 
+  // A new lesson remounts the chat (another course, a previous chat, a new chat); retarget only changes the
+  // selection of the chat on screen, after its search scope was moved to another class, subject or chapter.
+  const [lessonId, setLessonId] = useState(0);
   function open(next) {
+    store(locationKey, next);
+    setSelection(next);
+    setLessonId((value) => value + 1);
+  }
+  function retarget(next) {
     store(locationKey, next);
     setSelection(next);
   }
@@ -48,20 +56,23 @@ export default function Workspace({ user }) {
             {courses.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select></label>
         </div>
-        {course.id === NCERT && <Scope key={JSON.stringify([selection.grade, selection.subject, selection.chapter?.book_code, selection.chapter?.chapter])} selection={selection} onOpen={open} />}
-        <Lesson key={JSON.stringify(selection)} user={user} course={course} selection={selection} onOpen={open} />
+        <Lesson key={`${course.id}:${lessonId}`} user={user} course={course} selection={selection} onOpen={open} onRetarget={retarget} />
       </>}
     </main>
   );
 }
 
-function Scope({ selection, onOpen }) {
+// The class, subject and chapter form. With a chat open, applying it moves that chat's search scope (the chat and
+// its history stay); before the chat has opened, it opens a lesson.
+function Scope({ selection, onApply, disabled }) {
   const [grade, setGrade] = useState(selection.grade ?? 10);
   const [subject, setSubject] = useState(selection.subject ?? 'maths');
   const [chapters, setChapters] = useState(null);
   const [chapterIndex, setChapterIndex] = useState('');
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [applyError, setApplyError] = useState('');
+  const [applying, setApplying] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -80,10 +91,18 @@ function Scope({ selection, onOpen }) {
     setError('');
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     const chapter = chapterIndex === '' ? undefined : chapters[Number(chapterIndex)];
-    onOpen({ course_id: NCERT, grade, subject, ...(chapter && { chapter }) });
+    setApplying(true);
+    setApplyError('');
+    try {
+      await onApply({ course_id: NCERT, grade, subject, ...(chapter && { chapter }) });
+    } catch (failure) {
+      setApplyError(failure.message);
+    } finally {
+      setApplying(false);
+    }
   }
 
   return (
@@ -100,7 +119,8 @@ function Scope({ selection, onOpen }) {
           {chapterLabel(row)}
         </option>)}
       </select></label>
-      <button className="primary">Open lesson</button>
+      <button className="primary" disabled={disabled || applying}>Apply</button>
+      {applyError && <div className="inline-error" role="alert">{applyError}</div>}
       {!chapters && !error && <small role="status">Loading chapters…</small>}
       {chapters?.length === 0 && <small>No approved chapters were found for this class and subject.</small>}
       {error && <div className="inline-error" role="alert">Chapter list unavailable. <button type="button" onClick={() => { resetCatalogue(); setRetry(retry + 1); }}>Retry chapters</button></div>}
@@ -108,11 +128,53 @@ function Scope({ selection, onOpen }) {
   );
 }
 
+// Where the tutor searches the textbooks in this chat, as tags. Removing one widens the search and keeps the chat:
+// the chapter goes first (it needs its class and subject), then the class or the subject. Narrowing again needs a
+// new lesson from the form above.
+function ScopeTags({ sessionId, scope, chapter, disabled, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const tags = [];
+  if (scope.grade) tags.push({ key: 'grade', label: `Class ${scope.grade}` });
+  if (scope.subject) tags.push({ key: 'subject', label: scope.subject === 'maths' ? 'Maths' : 'Science' });
+  if (scope.chapter != null) {
+    const same = chapter?.book_code === scope.book_code && chapter?.chapter === scope.chapter;
+    tags.push({ key: 'chapter', label: chapterLabel(same ? chapter : scope) });
+  }
+  const hasChapter = scope.chapter != null;
+
+  async function remove(key) {
+    setBusy(true);
+    setError('');
+    try {
+      const next = { ...scope, [key]: null, ...(key === 'chapter' && { book_code: null }) };
+      onChange(await api(`/sessions/${sessionId}/scope`, next, undefined, 'PATCH'));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="scope-tags" role="group" aria-label="Where the tutor searches the textbooks">
+      <span className="scope-tags-label">Searching</span>
+      {tags.length ? tags.map((tag) => <span className="scope-tag" key={tag.key}>
+        {tag.label}
+        {(tag.key === 'chapter' || !hasChapter) && <button type="button" disabled={disabled || busy}
+          aria-label={`Remove ${tag.label} to widen the search`} title="Remove to widen the search"
+          onClick={() => remove(tag.key)}>×</button>}
+      </span>) : <span className="scope-tag">All classes and subjects</span>}
+      {error && <span className="inline-error" role="alert">{error}</span>}
+    </div>
+  );
+}
+
 function sessionKey(user, selection) {
   return JSON.stringify(['session', user, selection.course_id, selection.grade, selection.subject, selection.chapter?.book_code, selection.chapter?.chapter]);
 }
 
-function Lesson({ user, course, selection, onOpen }) {
+function Lesson({ user, course, selection, onOpen, onRetarget }) {
   const isTextbook = course.id === NCERT;
   const scopeName = selection.grade ? `Class ${selection.grade} ${selection.subject === 'maths' ? 'Maths' : 'Science'}${selection.chapter ? ` · ${chapterLabel(selection.chapter)}` : ''}` : 'Classes 6–10 · Maths and Science';
   const key = sessionKey(user, selection);
@@ -235,6 +297,37 @@ function Lesson({ user, course, selection, onOpen }) {
     if (!pending && !sending && session) send({ text, request_id: crypto.randomUUID(), ...options });
   }
 
+  // The form's class, subject and chapter become this chat's search scope; the chat stays on screen.
+  async function applyScope(next) {
+    if (!session) return onOpen(next);
+    const scope = { grade: next.grade, subject: next.subject,
+      book_code: next.chapter?.book_code ?? null, chapter: next.chapter?.chapter ?? null };
+    const saved = await api(`/sessions/${session.session_id}/scope`, scope, undefined, 'PATCH');
+    store(sessionKey(user, next), session.session_id);   // this selection now reopens this chat
+    setSession((current) => ({ ...current, scope: saved }));
+    onRetarget({ ...next, session_id: session.session_id });
+    refreshProgress();                                   // the learner graph is per class and subject
+  }
+
+  // A topic from the chapter's own list: working in that chapter again, so the chapter's scope tags come back if
+  // the learner removed any. (Side-panel picks such as next, review or graph concepts cross chapters on purpose and
+  // leave the scope alone.) The chapter is also named in the turn, so the topic opens even if restoring fails.
+  async function openChapterTopic(topic, label) {
+    if (pending || sending || !session) return;
+    const chapter = selection.chapter;
+    const where = chapter && { grade: chapter.grade, subject: chapter.subject, book_code: chapter.book_code, chapter: chapter.chapter };
+    const scope = session.scope ?? {};
+    if (where && Object.keys(where).some((field) => scope[field] !== where[field])) {
+      try {
+        const saved = await api(`/sessions/${session.session_id}/scope`, where, undefined, 'PATCH');
+        setSession((current) => ({ ...current, scope: saved }));
+      } catch {
+        // the tags stay as they were; the topic still opens below
+      }
+    }
+    startTurn(`Help me understand ${label}.`.slice(0, 2000), { new_topic: true, topic_heading: topic, ...(where && { topic_chapter: where }) });
+  }
+
   async function resume(item, signal) {
     const { scope } = item;
     const next = { course_id: item.course_id, grade: scope.grade, subject: scope.subject, session_id: item.session_id };
@@ -249,12 +342,14 @@ function Lesson({ user, course, selection, onOpen }) {
     if (!signal.aborted) onOpen(next);
   }
 
-  return (
+  return (<>
+    {isTextbook && <Scope key={JSON.stringify([selection.grade, selection.subject, selection.chapter?.book_code, selection.chapter?.chapter])}
+      selection={selection} onApply={applyScope} disabled={Boolean(pending) || sending} />}
     <div className="lesson-grid">
       <ConceptMap concepts={concepts} currentId={session?.current_concept} topics={selection.chapter?.topics} topicLabels={selection.chapter?.topic_labels}
         isTextbook={isTextbook} scopeName={scopeName} disabled={!session || Boolean(pending) || mode !== 'chat'}
         onPick={(concept) => startTurn(`Help me with ${concept.name}.`, { concept_id: concept.id, new_topic: true })}
-        onTopic={(topic, label) => startTurn(`Help me understand ${label}.`.slice(0, 2000), { new_topic: true, topic_heading: topic })} />
+        onTopic={(topic, label) => openChapterTopic(topic, label)} />
       <section className="study">
         <nav className="view-switch" aria-label="Study mode">
           <button type="button" aria-pressed={mode === 'chat'} onClick={() => setMode('chat')}>Tutor</button>
@@ -268,6 +363,9 @@ function Lesson({ user, course, selection, onOpen }) {
             }} disabled={Boolean(pending) || sending} />
         </nav>
         <div hidden={mode !== 'chat'} className="chat-view">
+          {isTextbook && session?.scope && <ScopeTags sessionId={session.session_id} scope={session.scope}
+            chapter={selection.chapter} disabled={Boolean(pending) || sending}
+            onChange={(scope) => setSession((current) => ({ ...current, scope }))} />}
           <Chat session={session} pending={pending} sending={sending} steps={steps} startupError={startupError} messageError={messageError}
             isTextbook={isTextbook} onSend={startTurn}
             onRetryStart={() => { setStartupError(''); setStartupRetry(startupRetry + 1); }}
@@ -284,5 +382,5 @@ function Lesson({ user, course, selection, onOpen }) {
         onOpenTopic={(topic) => { setMode('chat'); startTurn(`Help me understand ${topic.heading}.`.slice(0, 2000), { new_topic: true, topic_heading: topic.heading, topic_chapter: topic.chapter }); }}
         onResume={() => { setMode('chat'); startTurn('Continue where I left off.', { resume: true }); }} />
     </div>
-  );
+  </>);
 }
