@@ -1,0 +1,184 @@
+{
+  "pack": "Astronomy Foundations - Moon and Eclipses",
+  "cases": {
+    "two_source_explanation": {
+      "expected_statuses": [
+        "answered"
+      ],
+      "status": "answered",
+      "initial_status": "answered",
+      "expected_citations": [
+        [
+          "Moon phase reading",
+          "Moon phases"
+        ],
+        [
+          "Eclipse geometry reading",
+          "Page 1"
+        ]
+      ],
+      "used_citations": [
+        [
+          "Eclipse geometry reading",
+          "Page 1"
+        ],
+        [
+          "Moon phase reading",
+          "Moon phases"
+        ]
+      ],
+      "route_matched": true,
+      "expected_citations_complete": true,
+      "elapsed_ms": 14854,
+      "stages": [
+        "retrieve",
+        "generate",
+        "generate",
+        "classify",
+        "generate",
+        "verify"
+      ]
+    },
+    "first_lunar_question": {
+      "expected_statuses": [
+        "answered"
+      ],
+      "status": "answered",
+      "initial_status": "answered",
+      "expected_citations": [
+        [
+          "Eclipse geometry reading",
+          "Page 2"
+        ]
+      ],
+      "used_citations": [
+        [
+          "Eclipse geometry reading",
+          "Page 2"
+        ]
+      ],
+      "route_matched": true,
+      "expected_citations_complete": true,
+      "elapsed_ms": 6517,
+      "stages": [
+        "retrieve",
+        "generate",
+        "verify"
+      ]
+    },
+    "contextual_follow_up": {
+      "expected_statuses": [
+        "answered"
+      ],
+      "status": "answered",
+      "initial_status": "answered",
+      "expected_citations": [
+        [
+          "Eclipse geometry reading",
+          "Page 1"
+        ]
+      ],
+      "used_citations": [
+        [
+          "Eclipse geometry reading",
+          "Page 1"
+        ],
+        [
+          "Eclipse geometry reading",
+          "Page 2"
+        ]
+      ],
+      "route_matched": true,
+      "expected_citations_complete": true,
+      "elapsed_ms": 4394,
+      "stages": [
+        "retrieve",
+        "generate",
+        "verify"
+      ]
+    },
+    "missing_schedule": {
+      "expected_statuses": [
+        "clarify",
+        "missing_evidence"
+      ],
+      "status": "missing_evidence",
+      "initial_status": "missing_evidence",
+      "expected_citations": [],
+      "used_citations": [],
+      "route_matched": true,
+      "expected_citations_complete": null,
+      "elapsed_ms": 7870,
+      "stages": [
+        "retrieve",
+        "generate",
+        "verify",
+        "classify",
+        "retrieve_expanded"
+      ]
+    },
+    "unrelated": {
+      "expected_statuses": [
+        "off_topic"
+      ],
+      "status": "off_topic",
+      "initial_status": "off_topic",
+      "expected_citations": [],
+      "used_citations": [],
+      "route_matched": true,
+      "expected_citations_complete": null,
+      "elapsed_ms": 4626,
+      "stages": [
+        "retrieve",
+        "generate",
+        "verify",
+        "classify"
+      ]
+    },
+    "practice_hint": {
+      "expected_statuses": [
+        "answered",
+        "reviewed_hint",
+        "clarify"
+      ],
+      "status": "clarify",
+      "initial_status": "clarify",
+      "expected_citations": [],
+      "used_citations": [],
+      "route_matched": true,
+      "expected_citations_complete": null,
+      "elapsed_ms": 1867,
+      "stages": [
+        "retrieve",
+        "classify"
+      ]
+    }
+  },
+  "practice": {
+    "unassisted_correct_counted": true,
+    "assisted_correct_counted": false,
+    "replayed_submission_deduplicated": true,
+    "mastery_observations": 1,
+    "mastery_model": "pooled-v1",
+    "hint_kept_answer_hidden": true
+  },
+  "recorded_at": "2026-12-01T16:58:10.543924+05:30",
+  "embedding_index": "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3:1024:v1:hf-deepinfra",
+  "import_reused": true,
+  "import_seconds": 14.35,
+  "topic_count": 5,
+  "nested_topic_verified": true,
+  "missing_pages_before_review": [
+    1
+  ],
+  "missing_pages_after_review": [],
+  "learner_challenge_reviewable": true,
+  "source_download_matches_original": true,
+  "private_isolation_checked": true,
+  "mobile_browser": {
+    "viewport": 390,
+    "answer_status": "answered",
+    "source_opened": true,
+    "focus_restored": true
+  }
+}

@@ -1,0 +1,234 @@
+{
+  "index": "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3:1024:v1:hf-deepinfra",
+  "initial_topics": 25,
+  "published_topics": 24,
+  "import_seconds": 6.19,
+  "passages_by_source": {
+    "MIT OCW 12.001 lecture schedule": 5,
+    "MIT OCW 12.001 plate tectonics notes (adapted)": 20,
+    "MIT OCW 12.001 volcanoes notes (adapted)": 6
+  },
+  "outline_edit_saved": true,
+  "private_isolation_checked": true,
+  "original_download_hash_match": true,
+  "published_practice_graded": true,
+  "live_ask_status": "model_unavailable",
+  "live_ask_citations": 3,
+  "retrieval_complete": 5,
+  "cases": [
+    {
+      "case": "continental_match",
+      "question": "What clues from rocks and fossils made Wegener think the continents used to be joined?",
+      "expected": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 2"
+        ]
+      ],
+      "top5": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 2"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 1"
+        ],
+        [
+          "MIT OCW 12.001 lecture schedule",
+          "Course topics"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 1"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 4"
+        ]
+      ],
+      "complete": true,
+      "dense": true,
+      "ms": 1425.2
+    },
+    {
+      "case": "magnetic_patterns",
+      "question": "Why is an alternating pattern of magnetic polarity on both sides of a mid-ocean ridge evidence for new crust moving away?",
+      "expected": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 4"
+        ]
+      ],
+      "top5": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 3"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 12"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 3"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 4"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 2"
+        ]
+      ],
+      "complete": true,
+      "dense": true,
+      "ms": 577.1
+    },
+    {
+      "case": "trenches",
+      "question": "Describe a subduction zone and why the trench is next to a convergent plate boundary.",
+      "expected": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 12"
+        ]
+      ],
+      "top5": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 8"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 12"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 7"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 3"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 11"
+        ]
+      ],
+      "complete": true,
+      "dense": true,
+      "ms": 640.0
+    },
+    {
+      "case": "forces",
+      "question": "How do ridge push and slab pull each help move tectonic plates?",
+      "expected": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 11"
+        ]
+      ],
+      "top5": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 8"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 10"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 9"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 11"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 7"
+        ]
+      ],
+      "complete": true,
+      "dense": true,
+      "ms": 493.4
+    },
+    {
+      "case": "viscosity",
+      "question": "Why do differences in magma viscosity affect whether a volcano erupts explosively?",
+      "expected": [
+        [
+          "MIT OCW 12.001 volcanoes notes (adapted)",
+          "Page 1"
+        ]
+      ],
+      "top5": [
+        [
+          "MIT OCW 12.001 volcanoes notes (adapted)",
+          "Page 1"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 12"
+        ],
+        [
+          "MIT OCW 12.001 volcanoes notes (adapted)",
+          "Page 2"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 8"
+        ],
+        [
+          "MIT OCW 12.001 volcanoes notes (adapted)",
+          "Page 1"
+        ]
+      ],
+      "complete": true,
+      "dense": true,
+      "ms": 634.8
+    },
+    {
+      "case": "two_readings",
+      "question": "Explain what an ocean trench does at a converging plate boundary and why gas trapped in sticky magma can lead to an explosive eruption.",
+      "expected": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 12"
+        ],
+        [
+          "MIT OCW 12.001 volcanoes notes (adapted)",
+          "Page 1"
+        ]
+      ],
+      "top5": [
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 12"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 3"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 8"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 7"
+        ],
+        [
+          "MIT OCW 12.001 plate tectonics notes (adapted)",
+          "Page 1"
+        ]
+      ],
+      "complete": false,
+      "dense": true,
+      "ms": 700.0
+    }
+  ]
+}

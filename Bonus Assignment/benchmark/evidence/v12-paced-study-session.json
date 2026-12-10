@@ -1,0 +1,852 @@
+{
+  "recorded_at": "2026-12-01T17:07:20.256444+00:00",
+  "mode": "journeys",
+  "index": "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3:1024:v1:hf-deepinfra",
+  "pipeline": {
+    "guard": "gemini-3.5-flash-lite",
+    "writer": "hf:Qwen/Qwen3.6-35B-A3B:coreweave",
+    "prompt": "v12",
+    "index": "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3:1024:v1:hf-deepinfra",
+    "guard_policy": "combined-v4",
+    "writer_reasoning_effort": "none"
+  },
+  "concurrency": 10,
+  "quota_retries": 0,
+  "study_pause_seconds": 60,
+  "editions": {
+    "IITM BS · Statistics": "e55e235a-1f7f-5b87-9f11-39bcd8aee6aa",
+    "UPSC · Indian Polity": "034fe063-7bc2-582b-8de9-5e32a85240e1"
+  },
+  "summary": {
+    "responses": {
+      "answered": 6,
+      "model_unavailable": 14
+    },
+    "first_status": {
+      "samples": 20,
+      "p50_ms": 194.3,
+      "p95_ms": 228.1
+    },
+    "total": {
+      "samples": 20,
+      "p50_ms": 1117.6,
+      "p95_ms": 7231.4
+    },
+    "peak_wave_size": 10,
+    "peak_first_status": {
+      "samples": 20,
+      "p50_ms": 194.3,
+      "p95_ms": 228.1
+    },
+    "peak_total": {
+      "samples": 20,
+      "p50_ms": 1117.6,
+      "p95_ms": 7231.4
+    },
+    "progress_before_reply": 20,
+    "dense_turns": 20,
+    "checked_answers": 6,
+    "cooldown_turns": 14,
+    "complete_citation_turns": 6,
+    "stage_timings": {
+      "retrieve": {
+        "samples": 20,
+        "p50_ms": 893,
+        "p95_ms": 1058
+      },
+      "generate": {
+        "samples": 10,
+        "p50_ms": 3241,
+        "p95_ms": 4000
+      },
+      "verify": {
+        "samples": 10,
+        "p50_ms": 2501,
+        "p95_ms": 3334
+      },
+      "check_arithmetic": {
+        "samples": 1,
+        "p50_ms": 1,
+        "p95_ms": 1
+      },
+      "classify": {
+        "samples": 1,
+        "p50_ms": 6,
+        "p95_ms": 6
+      }
+    },
+    "provider_tokens": {
+      "input_tokens": 28269,
+      "output_tokens": 2897,
+      "thinking_tokens": 0
+    },
+    "first_status_gate": "pass",
+    "checked_answer_gate": "unverified",
+    "pipeline_match": "verified",
+    "development_answer_target": false,
+    "routes_matched": 6,
+    "answerable_turns": 18,
+    "peak_answerable_turn_latency": {
+      "samples": 18,
+      "p50_ms": 5641.1,
+      "p95_ms": 7328.3
+    },
+    "retried_turns": 0,
+    "retry_attempts": 0,
+    "checked_after_retry": 0,
+    "routes_matched_after_retry": 0,
+    "waves": [
+      {
+        "wave": 1,
+        "responses": {
+          "answered": 6,
+          "model_unavailable": 4
+        },
+        "checked_answers": 6,
+        "total": {
+          "samples": 10,
+          "p50_ms": 6944.1,
+          "p95_ms": 7328.3
+        },
+        "rate_limited_turns": 4
+      },
+      {
+        "wave": 2,
+        "responses": {
+          "model_unavailable": 10
+        },
+        "checked_answers": 0,
+        "total": {
+          "samples": 10,
+          "p50_ms": 1029.5,
+          "p95_ms": 1117.6
+        },
+        "rate_limited_turns": 10
+      }
+    ],
+    "passed": false
+  },
+  "cases": [
+    {
+      "case": "s01",
+      "pack": "IITM BS · Statistics",
+      "status": "answered",
+      "wave_size": 10,
+      "first_status_ms": 166.83100000955164,
+      "progress_before_reply": true,
+      "initial_total_ms": 6677.667299984023,
+      "total_ms": 6677.667299984023,
+      "checked": true,
+      "citation_count": 1,
+      "route_accepted": true,
+      "has_explanation": true,
+      "pipeline_match": true,
+      "cited_evidence_complete": true,
+      "cooldown_offered": false,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 1058,
+          "dense_hits": 8
+        },
+        {
+          "stage": "generate",
+          "ms": 4000,
+          "input_tokens": 1578,
+          "output_tokens": 439,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 1527,
+          "input_tokens": 2087,
+          "output_tokens": 49,
+          "thinking_tokens": null,
+          "guard_strategy": "combined-v4",
+          "guard_route": "answer",
+          "outside_scope_count": 0
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "s02",
+      "pack": "IITM BS · Statistics",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 148.81270000478253,
+      "progress_before_reply": true,
+      "initial_total_ms": 5757.2392000001855,
+      "total_ms": 5757.2392000001855,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 577,
+          "dense_hits": 7
+        },
+        {
+          "stage": "generate",
+          "ms": 3243,
+          "input_tokens": 1533,
+          "output_tokens": 241,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 1803,
+          "error": "GeminiBackoff",
+          "http_status": 429,
+          "rate_limit_source": "provider",
+          "quota_dimensions": [
+            "requests_per_day"
+          ],
+          "guard_strategy": "combined-v4"
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "s05",
+      "pack": "IITM BS · Statistics",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 81.94830000866205,
+      "progress_before_reply": true,
+      "initial_total_ms": 5641.1453000037,
+      "total_ms": 5641.1453000037,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 878,
+          "dense_hits": 7
+        },
+        {
+          "stage": "generate",
+          "ms": 2964,
+          "input_tokens": 1689,
+          "output_tokens": 152,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 1695,
+          "error": "GeminiBackoff",
+          "http_status": 429,
+          "rate_limit_source": "provider",
+          "quota_dimensions": [
+            "requests_per_day"
+          ],
+          "guard_strategy": "combined-v4"
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "s07",
+      "pack": "IITM BS · Statistics",
+      "status": "answered",
+      "wave_size": 10,
+      "first_status_ms": 163.12979999929667,
+      "progress_before_reply": true,
+      "initial_total_ms": 6952.99389999127,
+      "total_ms": 6952.99389999127,
+      "checked": true,
+      "citation_count": 1,
+      "route_accepted": true,
+      "has_explanation": true,
+      "pipeline_match": true,
+      "cited_evidence_complete": true,
+      "cooldown_offered": false,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 981,
+          "dense_hits": 7
+        },
+        {
+          "stage": "generate",
+          "ms": 3190,
+          "input_tokens": 1709,
+          "output_tokens": 220,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 2650,
+          "input_tokens": 2542,
+          "output_tokens": 53,
+          "thinking_tokens": null,
+          "guard_strategy": "combined-v4",
+          "guard_route": "answer",
+          "outside_scope_count": 0
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "s08",
+      "pack": "IITM BS · Statistics",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 165.67890002625063,
+      "progress_before_reply": true,
+      "initial_total_ms": 7328.344299981836,
+      "total_ms": 7328.344299981836,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 899,
+          "dense_hits": 7
+        },
+        {
+          "stage": "generate",
+          "ms": 2980,
+          "input_tokens": 1781,
+          "output_tokens": 167,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "check_arithmetic",
+          "ms": 1
+        },
+        {
+          "stage": "verify",
+          "ms": 3334,
+          "provider_retries": 1,
+          "error": "GeminiBackoff",
+          "http_status": 429,
+          "rate_limit_source": "cooldown",
+          "guard_strategy": "combined-v4"
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "p01",
+      "pack": "UPSC · Indian Polity",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 194.27510001696646,
+      "progress_before_reply": true,
+      "initial_total_ms": 6703.08110001497,
+      "total_ms": 6703.08110001497,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 1022,
+          "dense_hits": 8
+        },
+        {
+          "stage": "generate",
+          "ms": 3705,
+          "input_tokens": 1578,
+          "output_tokens": 297,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 1862,
+          "provider_retries": 1,
+          "error": "GeminiBackoff",
+          "http_status": 429,
+          "rate_limit_source": "cooldown",
+          "guard_strategy": "combined-v4"
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "p02",
+      "pack": "UPSC · Indian Polity",
+      "status": "answered",
+      "wave_size": 10,
+      "first_status_ms": 165.95309996046126,
+      "progress_before_reply": true,
+      "initial_total_ms": 6944.141799991485,
+      "total_ms": 6944.141799991485,
+      "checked": true,
+      "citation_count": 1,
+      "route_accepted": true,
+      "has_explanation": true,
+      "pipeline_match": true,
+      "cited_evidence_complete": true,
+      "cooldown_offered": false,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 1156,
+          "dense_hits": 8
+        },
+        {
+          "stage": "generate",
+          "ms": 3170,
+          "input_tokens": 1425,
+          "output_tokens": 213,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 2501,
+          "input_tokens": 1723,
+          "output_tokens": 55,
+          "thinking_tokens": null,
+          "guard_strategy": "combined-v4",
+          "guard_route": "answer",
+          "outside_scope_count": 0
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "p03",
+      "pack": "UPSC · Indian Polity",
+      "status": "answered",
+      "wave_size": 10,
+      "first_status_ms": 161.66590002831072,
+      "progress_before_reply": true,
+      "initial_total_ms": 7230.42490001535,
+      "total_ms": 7230.42490001535,
+      "checked": true,
+      "citation_count": 1,
+      "route_accepted": true,
+      "has_explanation": true,
+      "pipeline_match": true,
+      "cited_evidence_complete": true,
+      "cooldown_offered": false,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 854,
+          "dense_hits": 8
+        },
+        {
+          "stage": "generate",
+          "ms": 3241,
+          "input_tokens": 1567,
+          "output_tokens": 214,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 3038,
+          "input_tokens": 2104,
+          "output_tokens": 60,
+          "thinking_tokens": null,
+          "guard_strategy": "combined-v4",
+          "guard_route": "answer",
+          "outside_scope_count": 0
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "p05",
+      "pack": "UPSC · Indian Polity",
+      "status": "answered",
+      "wave_size": 10,
+      "first_status_ms": 104.85199996037409,
+      "progress_before_reply": true,
+      "initial_total_ms": 6949.678699951619,
+      "total_ms": 6949.678699951619,
+      "checked": true,
+      "citation_count": 1,
+      "route_accepted": true,
+      "has_explanation": true,
+      "pipeline_match": true,
+      "cited_evidence_complete": true,
+      "cooldown_offered": false,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 813,
+          "dense_hits": 8
+        },
+        {
+          "stage": "generate",
+          "ms": 3297,
+          "input_tokens": 1399,
+          "output_tokens": 305,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 2727,
+          "input_tokens": 1835,
+          "output_tokens": 92,
+          "thinking_tokens": null,
+          "guard_strategy": "combined-v4",
+          "guard_route": "answer",
+          "outside_scope_count": 0
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "p12",
+      "pack": "UPSC · Indian Polity",
+      "status": "answered",
+      "wave_size": 10,
+      "first_status_ms": 104.48700003325939,
+      "progress_before_reply": true,
+      "initial_total_ms": 7231.371600006241,
+      "total_ms": 7231.371600006241,
+      "checked": true,
+      "citation_count": 1,
+      "route_accepted": true,
+      "has_explanation": true,
+      "pipeline_match": true,
+      "cited_evidence_complete": true,
+      "cooldown_offered": false,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 974,
+          "dense_hits": 8
+        },
+        {
+          "stage": "generate",
+          "ms": 3594,
+          "input_tokens": 1559,
+          "output_tokens": 287,
+          "thinking_tokens": 0
+        },
+        {
+          "stage": "verify",
+          "ms": 2551,
+          "input_tokens": 2160,
+          "output_tokens": 53,
+          "thinking_tokens": null,
+          "guard_strategy": "combined-v4",
+          "guard_route": "answer",
+          "outside_scope_count": 0
+        }
+      ],
+      "wave": 1,
+      "previous_checked_reply": null
+    },
+    {
+      "case": "s01-second",
+      "pack": "IITM BS · Statistics",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 265.60579997021705,
+      "progress_before_reply": true,
+      "initial_total_ms": 1097.2116999910213,
+      "total_ms": 1097.2116999910213,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 930,
+          "dense_hits": 8
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": true
+    },
+    {
+      "case": "s02-second",
+      "pack": "IITM BS · Statistics",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 203.2164999982342,
+      "progress_before_reply": true,
+      "initial_total_ms": 963.9615000342019,
+      "total_ms": 963.9615000342019,
+      "checked": false,
+      "citation_count": 2,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 821,
+          "dense_hits": 8
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": false
+    },
+    {
+      "case": "s05-second",
+      "pack": "IITM BS · Statistics",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 216.17710002465174,
+      "progress_before_reply": true,
+      "initial_total_ms": 1055.6229000212625,
+      "total_ms": 1055.6229000212625,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 893,
+          "dense_hits": 8
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": false
+    },
+    {
+      "case": "s07-second",
+      "pack": "IITM BS · Statistics",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 221.06310003437102,
+      "progress_before_reply": true,
+      "initial_total_ms": 740.3331000241451,
+      "total_ms": 740.3331000241451,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 593,
+          "dense_hits": 7
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": true
+    },
+    {
+      "case": "s08-second",
+      "pack": "IITM BS · Statistics",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 219.75270000984892,
+      "progress_before_reply": true,
+      "initial_total_ms": 812.6083000097424,
+      "total_ms": 812.6083000097424,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": null,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 671,
+          "dense_hits": 7
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": false
+    },
+    {
+      "case": "p01-second",
+      "pack": "UPSC · Indian Polity",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 225.71709996555,
+      "progress_before_reply": true,
+      "initial_total_ms": 1029.4889999786392,
+      "total_ms": 1029.4889999786392,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 890,
+          "dense_hits": 8
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": false
+    },
+    {
+      "case": "p02-second",
+      "pack": "UPSC · Indian Polity",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 220.6655999762006,
+      "progress_before_reply": true,
+      "initial_total_ms": 1070.7569000078365,
+      "total_ms": 1070.7569000078365,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 911,
+          "dense_hits": 8
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": true
+    },
+    {
+      "case": "p03-second",
+      "pack": "UPSC · Indian Polity",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 223.36609999183565,
+      "progress_before_reply": true,
+      "initial_total_ms": 877.1047000191174,
+      "total_ms": 877.1047000191174,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 722,
+          "dense_hits": 8
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": true
+    },
+    {
+      "case": "p05-second",
+      "pack": "UPSC · Indian Polity",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 227.66420000698417,
+      "progress_before_reply": true,
+      "initial_total_ms": 1117.5617000553757,
+      "total_ms": 1117.5617000553757,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": false,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 966,
+          "dense_hits": 7
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": true
+    },
+    {
+      "case": "p12-second",
+      "pack": "UPSC · Indian Polity",
+      "status": "model_unavailable",
+      "wave_size": 10,
+      "first_status_ms": 228.06709998985752,
+      "progress_before_reply": true,
+      "initial_total_ms": 1081.6918999771588,
+      "total_ms": 1081.6918999771588,
+      "checked": false,
+      "citation_count": 3,
+      "route_accepted": false,
+      "has_explanation": false,
+      "pipeline_match": true,
+      "cited_evidence_complete": null,
+      "cooldown_offered": true,
+      "quota_retries": [],
+      "stages": [
+        {
+          "stage": "retrieve",
+          "ms": 908,
+          "dense_hits": 8
+        },
+        {
+          "stage": "classify",
+          "ms": 6,
+          "error": "GeminiBackoff",
+          "http_status": 429,
+          "rate_limit_source": "cooldown"
+        }
+      ],
+      "wave": 2,
+      "previous_checked_reply": true
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "name": "universal-tutor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "types": "openapi-typescript http://127.0.0.1:8041/openapi.json -o web/schema.d.ts"
+  },
+  "overrides": {
+    "katex": "$katex",
+    "vite": {
+      "rollup": "npm:@rollup/wasm-node@4.69.1"
+    }
+  },
+  "dependencies": {
+    "@fontsource-variable/source-sans-3": "^5.2.0",
+    "@fontsource/stix-two-text": "^5.2.0",
+    "katex": "0.18.2",
+    "lucide-react": "^0.542.0",
+    "motion": "^12.23.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "openapi-typescript": "^7.9.0",
+    "playwright": "1.65.0",
+    "rollup": "npm:@rollup/wasm-node@4.69.1",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}

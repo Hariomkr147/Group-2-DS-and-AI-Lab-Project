@@ -1,0 +1,13 @@
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: tutor
+      POSTGRES_PASSWORD: tutor
+      POSTGRES_DB: tutor
+    ports:
+      - "127.0.0.1:55441:5432"
+    volumes:
+      - tutor-db:/var/lib/postgresql
+volumes:
+  tutor-db:

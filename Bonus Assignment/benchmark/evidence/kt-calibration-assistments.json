@@ -1,0 +1,769 @@
+{
+  "source": "https://sites.google.com/site/assistmentsdata/home/2009-2010-assistment-data/skill-builder-data-2009-2010",
+  "dataset_sha256": "162ef8d2d28bcbfea6591a282994062bd8d5eaa00636544292a0d268dca6e5da",
+  "accelerator": "Tesla T4",
+  "torch_version": "2.11.0+cu130",
+  "split_version": "universal-tutor-assistments-kt-v1",
+  "source_rows": 346860,
+  "rows_excluded": {
+    "assistance_first": 25361,
+    "not_objective_single_skill": 54874,
+    "scaffolding": 71402,
+    "repeated_problem": 4235
+  },
+  "splits": {
+    "train": {
+      "learners": 2751,
+      "skill_sequences": 21993,
+      "attempts": 134764
+    },
+    "validation": {
+      "learners": 604,
+      "skill_sequences": 4906,
+      "attempts": 30770
+    },
+    "test": {
+      "learners": 563,
+      "skill_sequences": 4225,
+      "attempts": 25454
+    }
+  },
+  "fixed_bkt": {
+    "initial": 0.25,
+    "learn": 0.12,
+    "guess": 0.25,
+    "slip": 0.1
+  },
+  "calibrated_bkt": {
+    "initial": 0.6359376119584227,
+    "learn": 0.07533574355534657,
+    "guess": 0.46340272706978686,
+    "slip": 0.1524846950649448
+  },
+  "fitted_beta": {
+    "mean": 0.6668485403060913,
+    "strength": 8.0
+  },
+  "selection": {
+    "candidates": 2048,
+    "training_log_loss": 0.5612435340881348,
+    "validation_log_loss": 0.5678108930587769
+  },
+  "test_metrics": {
+    "all": {
+      "fixed_bkt": {
+        "count": 25454,
+        "brier": 0.211969,
+        "log_loss": 0.618366,
+        "accuracy": 0.655732,
+        "calibration_error": 0.135456,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.3,
+            "count": 3035,
+            "predicted": 0.35284,
+            "observed": 0.53245
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 4901,
+            "predicted": 0.4149,
+            "observed": 0.68496
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 1816,
+            "predicted": 0.55294,
+            "observed": 0.70319
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 2624,
+            "predicted": 0.6402,
+            "observed": 0.7904
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 1748,
+            "predicted": 0.75949,
+            "observed": 0.75229
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 11330,
+            "predicted": 0.87923,
+            "observed": 0.79982
+          }
+        ]
+      },
+      "calibrated_bkt": {
+        "count": 25454,
+        "brier": 0.185812,
+        "log_loss": 0.556568,
+        "accuracy": 0.734698,
+        "calibration_error": 0.016344,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.5,
+            "count": 2887,
+            "predicted": 0.54431,
+            "observed": 0.52407
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 3890,
+            "predicted": 0.64449,
+            "observed": 0.67532
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 10832,
+            "predicted": 0.74272,
+            "observed": 0.75212
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 7845,
+            "predicted": 0.8349,
+            "observed": 0.81759
+          }
+        ]
+      },
+      "beta_1_1": {
+        "count": 25454,
+        "brier": 0.209465,
+        "log_loss": 0.606865,
+        "accuracy": 0.71199,
+        "calibration_error": 0.139325,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.0,
+            "count": 18,
+            "predicted": 0.07451,
+            "observed": 0.27778
+          },
+          {
+            "lower_probability": 0.1,
+            "count": 250,
+            "predicted": 0.1486,
+            "observed": 0.328
+          },
+          {
+            "lower_probability": 0.2,
+            "count": 836,
+            "predicted": 0.2436,
+            "observed": 0.49163
+          },
+          {
+            "lower_probability": 0.3,
+            "count": 1908,
+            "predicted": 0.33969,
+            "observed": 0.59486
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 1358,
+            "predicted": 0.42622,
+            "observed": 0.61929
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 7614,
+            "predicted": 0.51194,
+            "observed": 0.69398
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 6063,
+            "predicted": 0.64996,
+            "observed": 0.78394
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 3916,
+            "predicted": 0.74614,
+            "observed": 0.81231
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 3209,
+            "predicted": 0.83132,
+            "observed": 0.85728
+          },
+          {
+            "lower_probability": 0.9,
+            "count": 282,
+            "predicted": 0.91254,
+            "observed": 0.91489
+          }
+        ]
+      },
+      "fitted_beta": {
+        "count": 25454,
+        "brier": 0.19012,
+        "log_loss": 0.566696,
+        "accuracy": 0.736191,
+        "calibration_error": 0.068537,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.1,
+            "count": 1,
+            "predicted": 0.19758,
+            "observed": 1.0
+          },
+          {
+            "lower_probability": 0.2,
+            "count": 19,
+            "predicted": 0.25403,
+            "observed": 0.0
+          },
+          {
+            "lower_probability": 0.3,
+            "count": 216,
+            "predicted": 0.36202,
+            "observed": 0.38889
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 1182,
+            "predicted": 0.46527,
+            "observed": 0.51184
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 4085,
+            "predicted": 0.56642,
+            "observed": 0.6164
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 10266,
+            "predicted": 0.6594,
+            "observed": 0.72482
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 8620,
+            "predicted": 0.73897,
+            "observed": 0.8268
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 1063,
+            "predicted": 0.8259,
+            "observed": 0.8683
+          },
+          {
+            "lower_probability": 0.9,
+            "count": 2,
+            "predicted": 0.90129,
+            "observed": 1.0
+          }
+        ]
+      }
+    },
+    "first_for_skill": {
+      "fixed_bkt": {
+        "count": 4225,
+        "brier": 0.290979,
+        "log_loss": 0.776037,
+        "accuracy": 0.309586,
+        "calibration_error": 0.277914,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.4,
+            "count": 4225,
+            "predicted": 0.4125,
+            "observed": 0.69041
+          }
+        ]
+      },
+      "calibrated_bkt": {
+        "count": 4225,
+        "brier": 0.21404,
+        "log_loss": 0.619481,
+        "accuracy": 0.690414,
+        "calibration_error": 0.01726,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.7,
+            "count": 4225,
+            "predicted": 0.70767,
+            "observed": 0.69041
+          }
+        ]
+      },
+      "beta_1_1": {
+        "count": 4225,
+        "brier": 0.25,
+        "log_loss": 0.693147,
+        "accuracy": 0.690414,
+        "calibration_error": 0.190414,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.5,
+            "count": 4225,
+            "predicted": 0.5,
+            "observed": 0.69041
+          }
+        ]
+      },
+      "fitted_beta": {
+        "count": 4225,
+        "brier": 0.214298,
+        "log_loss": 0.620034,
+        "accuracy": 0.690414,
+        "calibration_error": 0.023566,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.6,
+            "count": 4225,
+            "predicted": 0.66685,
+            "observed": 0.69041
+          }
+        ]
+      }
+    },
+    "follow_up": {
+      "fixed_bkt": {
+        "count": 21229,
+        "brier": 0.196244,
+        "log_loss": 0.586986,
+        "accuracy": 0.724622,
+        "calibration_error": 0.107104,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.3,
+            "count": 3035,
+            "predicted": 0.35284,
+            "observed": 0.53245
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 676,
+            "predicted": 0.4299,
+            "observed": 0.65089
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 1816,
+            "predicted": 0.55294,
+            "observed": 0.70319
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 2624,
+            "predicted": 0.6402,
+            "observed": 0.7904
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 1748,
+            "predicted": 0.75949,
+            "observed": 0.75229
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 11330,
+            "predicted": 0.87923,
+            "observed": 0.79982
+          }
+        ]
+      },
+      "calibrated_bkt": {
+        "count": 21229,
+        "brier": 0.180194,
+        "log_loss": 0.544047,
+        "accuracy": 0.743511,
+        "calibration_error": 0.023032,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.5,
+            "count": 2887,
+            "predicted": 0.54431,
+            "observed": 0.52407
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 3890,
+            "predicted": 0.64449,
+            "observed": 0.67532
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 6607,
+            "predicted": 0.76513,
+            "observed": 0.79158
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 7845,
+            "predicted": 0.8349,
+            "observed": 0.81759
+          }
+        ]
+      },
+      "beta_1_1": {
+        "count": 21229,
+        "brier": 0.201398,
+        "log_loss": 0.589693,
+        "accuracy": 0.716284,
+        "calibration_error": 0.129158,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.0,
+            "count": 18,
+            "predicted": 0.07451,
+            "observed": 0.27778
+          },
+          {
+            "lower_probability": 0.1,
+            "count": 250,
+            "predicted": 0.1486,
+            "observed": 0.328
+          },
+          {
+            "lower_probability": 0.2,
+            "count": 836,
+            "predicted": 0.2436,
+            "observed": 0.49163
+          },
+          {
+            "lower_probability": 0.3,
+            "count": 1908,
+            "predicted": 0.33969,
+            "observed": 0.59486
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 1358,
+            "predicted": 0.42622,
+            "observed": 0.61929
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 3389,
+            "predicted": 0.52683,
+            "observed": 0.69844
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 6063,
+            "predicted": 0.64996,
+            "observed": 0.78394
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 3916,
+            "predicted": 0.74614,
+            "observed": 0.81231
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 3209,
+            "predicted": 0.83132,
+            "observed": 0.85728
+          },
+          {
+            "lower_probability": 0.9,
+            "count": 282,
+            "predicted": 0.91254,
+            "observed": 0.91489
+          }
+        ]
+      },
+      "fitted_beta": {
+        "count": 21229,
+        "brier": 0.185308,
+        "log_loss": 0.55608,
+        "accuracy": 0.745301,
+        "calibration_error": 0.077487,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.1,
+            "count": 1,
+            "predicted": 0.19758,
+            "observed": 1.0
+          },
+          {
+            "lower_probability": 0.2,
+            "count": 19,
+            "predicted": 0.25403,
+            "observed": 0.0
+          },
+          {
+            "lower_probability": 0.3,
+            "count": 216,
+            "predicted": 0.36202,
+            "observed": 0.38889
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 1182,
+            "predicted": 0.46527,
+            "observed": 0.51184
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 4085,
+            "predicted": 0.56642,
+            "observed": 0.6164
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 6041,
+            "predicted": 0.6542,
+            "observed": 0.74888
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 8620,
+            "predicted": 0.73897,
+            "observed": 0.8268
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 1063,
+            "predicted": 0.8259,
+            "observed": 0.8683
+          },
+          {
+            "lower_probability": 0.9,
+            "count": 2,
+            "predicted": 0.90129,
+            "observed": 1.0
+          }
+        ]
+      }
+    },
+    "three_or_more_prior": {
+      "fixed_bkt": {
+        "count": 15680,
+        "brier": 0.189563,
+        "log_loss": 0.575483,
+        "accuracy": 0.741709,
+        "calibration_error": 0.08783,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.3,
+            "count": 1553,
+            "predicted": 0.3558,
+            "observed": 0.481
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 354,
+            "predicted": 0.43588,
+            "observed": 0.61582
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 1197,
+            "predicted": 0.55031,
+            "observed": 0.66834
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 688,
+            "predicted": 0.64077,
+            "observed": 0.71366
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 1748,
+            "predicted": 0.75949,
+            "observed": 0.75229
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 10140,
+            "predicted": 0.88728,
+            "observed": 0.79704
+          }
+        ]
+      },
+      "calibrated_bkt": {
+        "count": 15680,
+        "brier": 0.179708,
+        "log_loss": 0.542932,
+        "accuracy": 0.743176,
+        "calibration_error": 0.016702,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.5,
+            "count": 2518,
+            "predicted": 0.54415,
+            "observed": 0.52939
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 1836,
+            "predicted": 0.6485,
+            "observed": 0.67484
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 3481,
+            "predicted": 0.7545,
+            "observed": 0.76616
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 7845,
+            "predicted": 0.8349,
+            "observed": 0.81759
+          }
+        ]
+      },
+      "beta_1_1": {
+        "count": 15680,
+        "brier": 0.195261,
+        "log_loss": 0.575948,
+        "accuracy": 0.72264,
+        "calibration_error": 0.110191,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.0,
+            "count": 18,
+            "predicted": 0.07451,
+            "observed": 0.27778
+          },
+          {
+            "lower_probability": 0.1,
+            "count": 250,
+            "predicted": 0.1486,
+            "observed": 0.328
+          },
+          {
+            "lower_probability": 0.2,
+            "count": 467,
+            "predicted": 0.23855,
+            "observed": 0.49465
+          },
+          {
+            "lower_probability": 0.3,
+            "count": 795,
+            "predicted": 0.34859,
+            "observed": 0.56101
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 1358,
+            "predicted": 0.42622,
+            "observed": 0.61929
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 2448,
+            "predicted": 0.53715,
+            "observed": 0.68137
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 4127,
+            "predicted": 0.64212,
+            "observed": 0.76811
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 2726,
+            "predicted": 0.74446,
+            "observed": 0.80741
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 3209,
+            "predicted": 0.83132,
+            "observed": 0.85728
+          },
+          {
+            "lower_probability": 0.9,
+            "count": 282,
+            "predicted": 0.91254,
+            "observed": 0.91489
+          }
+        ]
+      },
+      "fitted_beta": {
+        "count": 15680,
+        "brier": 0.184335,
+        "log_loss": 0.553423,
+        "accuracy": 0.745599,
+        "calibration_error": 0.076671,
+        "calibration_bins": [
+          {
+            "lower_probability": 0.1,
+            "count": 1,
+            "predicted": 0.19758,
+            "observed": 1.0
+          },
+          {
+            "lower_probability": 0.2,
+            "count": 19,
+            "predicted": 0.25403,
+            "observed": 0.0
+          },
+          {
+            "lower_probability": 0.3,
+            "count": 216,
+            "predicted": 0.36202,
+            "observed": 0.38889
+          },
+          {
+            "lower_probability": 0.4,
+            "count": 1182,
+            "predicted": 0.46527,
+            "observed": 0.51184
+          },
+          {
+            "lower_probability": 0.5,
+            "count": 2603,
+            "predicted": 0.55983,
+            "observed": 0.6335
+          },
+          {
+            "lower_probability": 0.6,
+            "count": 5100,
+            "predicted": 0.65802,
+            "observed": 0.75
+          },
+          {
+            "lower_probability": 0.7,
+            "count": 5494,
+            "predicted": 0.75254,
+            "observed": 0.83072
+          },
+          {
+            "lower_probability": 0.8,
+            "count": 1063,
+            "predicted": 0.8259,
+            "observed": 0.8683
+          },
+          {
+            "lower_probability": 0.9,
+            "count": 2,
+            "predicted": 0.90129,
+            "observed": 1.0
+          }
+        ]
+      }
+    }
+  },
+  "test_brier_delta_calibrated_minus_baseline": {
+    "fixed_bkt": {
+      "delta": -0.026157,
+      "cluster_bootstrap_95pct": [
+        -0.02929,
+        -0.023125
+      ]
+    },
+    "fitted_beta": {
+      "delta": -0.004308,
+      "cluster_bootstrap_95pct": [
+        -0.005869,
+        -0.002621
+      ]
+    }
+  },
+  "elapsed_seconds": 8.53
+}

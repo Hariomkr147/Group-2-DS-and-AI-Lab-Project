@@ -1,0 +1,10 @@
+.venv/
+node_modules/
+dist/
+.runtime/
+.env
+__pycache__/
+.pytest_cache/
+benchmark/results/
+.env.*
+!.env.example

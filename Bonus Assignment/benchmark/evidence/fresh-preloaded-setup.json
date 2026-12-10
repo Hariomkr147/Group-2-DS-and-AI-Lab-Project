@@ -1,0 +1,30 @@
+{
+  "recorded_at": "2026-12-01T17:30:16.182860+00:00",
+  "started_from_empty_db": true,
+  "seed_runs": 2,
+  "published_editions": 2,
+  "embedding_index": "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3:1024:v1:hf-deepinfra",
+  "embedding_used_during_seed": "Hugging Face Inference Providers",
+  "provider_cooldown": "simulated in isolated database",
+  "gemini_reservations": 0,
+  "browser": [
+    {
+      "width": 1440,
+      "pack": "IITM BS \u00b7 Statistics",
+      "cited_locator": "Conditional probability",
+      "upload_absent": true,
+      "model_stages": [
+        "retrieve"
+      ]
+    },
+    {
+      "width": 390,
+      "pack": "UPSC \u00b7 Indian Polity",
+      "cited_locator": "Money Bills",
+      "upload_absent": true,
+      "model_stages": [
+        "retrieve"
+      ]
+    }
+  ]
+}

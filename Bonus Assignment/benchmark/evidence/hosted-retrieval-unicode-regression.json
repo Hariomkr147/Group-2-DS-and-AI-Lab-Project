@@ -1,0 +1,197 @@
+{
+  "index": "Qwen/Qwen3-Embedding-0.6B@97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3:1024:v1:hf-deepinfra",
+  "modes": {
+    "IITM BS · Statistics": "base",
+    "UPSC · Indian Polity": "base"
+  },
+  "cases": [
+    {
+      "id": "s01",
+      "slice": "statistics/en/direct",
+      "ms": 512.8,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s02",
+      "slice": "statistics/hinglish/paraphrase",
+      "ms": 850.6,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s03",
+      "slice": "statistics/en/direct",
+      "ms": 810.4,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s04",
+      "slice": "statistics/hi/direct",
+      "ms": 628.0,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s05",
+      "slice": "statistics/en/direct",
+      "ms": 616.7,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s06",
+      "slice": "statistics/hinglish/paraphrase",
+      "ms": 650.2,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s07",
+      "slice": "statistics/en/direct",
+      "ms": 887.0,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s08",
+      "slice": "statistics/en/direct",
+      "ms": 733.9,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s09",
+      "slice": "statistics/en/multi_source",
+      "ms": 843.5,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s10",
+      "slice": "statistics/en/multi_source",
+      "ms": 744.6,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s11",
+      "slice": "statistics/en/direct",
+      "ms": 419.8,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s12",
+      "slice": "statistics/en/direct",
+      "ms": 417.4,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "s13",
+      "slice": "statistics/hi/paraphrase",
+      "ms": 395.1,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p01",
+      "slice": "polity/en/direct",
+      "ms": 413.4,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p02",
+      "slice": "polity/hi/paraphrase",
+      "ms": 409.3,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p03",
+      "slice": "polity/en/direct",
+      "ms": 400.9,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p04",
+      "slice": "polity/hi/direct",
+      "ms": 399.2,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p05",
+      "slice": "polity/hinglish/paraphrase",
+      "ms": 512.8,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p06",
+      "slice": "polity/en/multi_source",
+      "ms": 405.3,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p07",
+      "slice": "polity/en/direct",
+      "ms": 552.6,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p08",
+      "slice": "polity/en/direct",
+      "ms": 621.0,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p09",
+      "slice": "polity/en/multi_source",
+      "ms": 419.0,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p10",
+      "slice": "polity/hi/direct",
+      "ms": 407.1,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p11",
+      "slice": "polity/en/direct",
+      "ms": 494.2,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p12",
+      "slice": "polity/en/direct",
+      "ms": 511.3,
+      "complete_at_5": true,
+      "dense_available": true
+    },
+    {
+      "id": "p15",
+      "slice": "polity/en/mixed",
+      "ms": 417.5,
+      "complete_at_5": true,
+      "dense_available": true
+    }
+  ],
+  "concurrency": 10,
+  "cold_first_ms": 1086.4,
+  "queries_per_second": 15.67,
+  "complete_count": 26,
+  "dense_available_count": 26,
+  "warm_p95_ms": 850.6
+}
