@@ -159,3 +159,73 @@ def test_input_check_is_off_with_templates_or_long_text(use, monkeypatch, fake_i
     monkeypatch.setenv("MESSAGE_CLASSIFIER_PROVIDER", "qwen_finetuned")
     assert check_input("x" * (socratic.INPUT_CHECK_MAX_LENGTH + 1)) is None
     assert fake.calls == []
+
+
+@pytest.mark.parametrize("url", ["https://model.example", "https://model-demo.hf.space"])
+def test_history_is_sent_as_chat_turns_between_system_and_message(monkeypatch, url):
+    import io
+    import json
+    monkeypatch.setenv("NCERT_MODEL_URL", url)
+    monkeypatch.setenv("NCERT_MODEL_API_KEY", "test-key")
+    history = [{"role": "user", "content": "what is photosynthesis?"},
+               {"role": "assistant", "content": "Plants make food. What do they need?"}]
+    result = {"task": "socratic_response_generation", "protocol_flags": [], "output_limit_reached": False,
+              "text": "Plants also need water."}
+    seen = {}
+
+    class ModelEndpoint:
+        def open(self, request, timeout):
+            if url.endswith(".hf.space"):
+                endpoint = f"{url}/gradio_api/call/predict_grounded_chat"
+                if request.data is None:
+                    return io.BytesIO(f"event: complete\ndata: {json.dumps([result])}\n\n".encode())
+                assert request.full_url == endpoint
+                system, past, message = json.loads(request.data)["data"]
+                seen["messages"] = [{"role": "system", "content": system}, *json.loads(past),
+                                    {"role": "user", "content": message}]
+                return io.BytesIO(json.dumps({"event_id": "e1"}).encode())
+            seen["messages"] = json.loads(request.data)["messages"]
+            return io.BytesIO(json.dumps(result).encode())
+
+    monkeypatch.setattr(socratic, "build_opener", lambda *args: ModelEndpoint())
+    reply = socratic._hosted("and water?", "Topic: Photosynthesis", "Plants make food using sunlight.", "explain",
+                             history=history)
+    assert reply == "Plants also need water."
+    roles = [m["role"] for m in seen["messages"]]
+    assert roles == ["system", "user", "assistant", "user"]
+    assert seen["messages"][1:3] == history
+    sent = seen["messages"][3]["content"]
+    assert "<student_question>\nand water?\n</student_question>" in sent
+    assert "<reference_context>\nPlants make food using sunlight.\n</reference_context>" in sent
+    assert "<tutor_plan>\nTopic: Photosynthesis\n</tutor_plan>" in sent
+
+
+@pytest.mark.parametrize("url", ["https://model.example", "https://model-demo.hf.space"])
+@pytest.mark.parametrize("flag", ["on", "off"])
+def test_qwen_request_body_is_logged_only_when_on_and_without_the_key(monkeypatch, caplog, url, flag):
+    import io
+    import json
+    import logging
+    monkeypatch.setenv("NCERT_MODEL_URL", url)
+    monkeypatch.setenv("NCERT_MODEL_API_KEY", "secret-key-123")
+    monkeypatch.setenv("QWEN_LOG_BODY", flag)
+    result = {"task": "socratic_response_generation", "protocol_flags": [], "output_limit_reached": False,
+              "text": "Plants also need water."}
+
+    class ModelEndpoint:
+        def open(self, request, timeout):
+            if url.endswith(".hf.space"):
+                if request.data is None:
+                    return io.BytesIO(f"event: complete\ndata: {json.dumps([result])}\n\n".encode())
+                return io.BytesIO(json.dumps({"event_id": "e1"}).encode())
+            return io.BytesIO(json.dumps(result).encode())
+
+    monkeypatch.setattr(socratic, "build_opener", lambda *args: ModelEndpoint())
+    with caplog.at_level(logging.INFO, logger="app.qwen_body"):
+        socratic._hosted("and water?", "Topic: Photosynthesis", "Plants make food using sunlight.", "explain")
+    logged = "\n".join(r.getMessage() for r in caplog.records if r.name == "app.qwen_body")
+    if flag == "off":
+        assert logged == ""
+    else:
+        assert "and water?" in logged and "Plants make food using sunlight." in logged
+        assert "secret-key-123" not in logged

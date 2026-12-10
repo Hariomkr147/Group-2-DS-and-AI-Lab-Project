@@ -70,6 +70,7 @@ def test_switch_is_off_by_default(monkeypatch):
     assert not tutor_v2.enabled()
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_ethane_chat_through_v2(v2):
     first = v2(f"Help me understand {HEADING}.", reply="Carbon atoms share electron pairs. What do you know already?",
                topic_heading=HEADING, new_topic=True)
@@ -146,6 +147,7 @@ def test_ask_answers_the_message_before_the_question(v2, monkeypatch):
     assert "Reply to the student's message naturally" in system          # the ask goal, not explain
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_ask_falls_back_when_the_draft_shows_the_answer_or_the_model_is_down(v2, monkeypatch):
     drafts = ["Carbon atoms share electron pairs to form covalent bonds.", "Thanks! Ethane has 7 bonds.", None]
     monkeypatch.setattr(socratic, "_hosted", lambda *a, **kw: drafts.pop(0) if drafts else "Carbon shares electrons.")
@@ -192,6 +194,7 @@ def test_clarify_and_menu_answer_the_message_first(v2, monkeypatch):
     assert menu["reply"].startswith("Thank you, that's kind of you! I'm glad this is helping.\n\nWhich topic")
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_clarify_is_sent_alone_when_the_lead_in_fails(v2, monkeypatch):
     drafts = ["Carbon atoms share electron pairs.", "Let's check that idea.",           # topic, then the ask
               None, "Thanks! The answer is 7.", "Is that a question?"]                  # the three lead-ins
@@ -216,6 +219,7 @@ def test_study_question_with_no_topic_is_taught_without_a_passage(v2):
 @pytest.mark.parametrize("draft", ["1 + 1 is 2.", "How many do you think?", None])
 def test_unsourced_reply_that_states_the_result_or_only_asks_gets_the_fixed_reply(v2, monkeypatch, draft):
     from app.services.v2 import policy
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", "on")
     monkeypatch.setattr(socratic, "_hosted", lambda *a, **kw: draft)        # None: the model is down
     out = v2("what is 1 + 1?", plan=UNSOURCED_PLAN)
     assert out["reply"] == policy.UNSOURCED_FALLBACK

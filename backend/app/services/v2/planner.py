@@ -44,7 +44,6 @@ SYSTEM = prompts.get("v2", "planner")
 MAX_TOKENS = 1024                      # room for the JSON after a thinking model's reasoning
 EXCERPT_CHARS = 1500                   # topic text sent to the planner
 OPTION_CHARS = 240                     # text per offered option
-TURN_CHARS = 400                       # text per chat turn
 
 Intent = Literal["answer", "help", "explain", "example", "practice", "switch", "go_back", "understood",
                  "frustrated", "abusive", "answer_request", "off_course", "other"]
@@ -368,8 +367,8 @@ def _prompt(inp: PlanInput, repair: Attempt | None = None) -> str:
     }
     data = {
         "state": state,
-        "recent_chat": [{"role": role, "text": text[-TURN_CHARS:]} for role, text in inp.history],
-        "message": inp.message[:2000],
+        "recent_chat": [{"role": role, "text": text} for role, text in inp.history],
+        "message": inp.message,
         "options": [{"n": n, "kind": o.kind, "title": o.topic.title,
                      "class": o.topic.chapter.get("grade"), "subject": o.topic.chapter.get("subject"),
                      "excerpt": o.excerpt[:OPTION_CHARS]} for n, o in enumerate(inp.options, 1)],

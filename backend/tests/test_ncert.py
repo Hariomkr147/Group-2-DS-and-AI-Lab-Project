@@ -25,6 +25,7 @@ def _start(client, **scope):
     return "/sessions/" + response.json()["session_id"] + "/messages"
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_hosted_hint_leaves_the_student_a_question(monkeypatch):
     monkeypatch.setattr(socratic, "_hosted", lambda *args: "Think about charge flowing through a wire.")
     reply, mode, _ = socratic.grounded("Give me a hint.", "Electric current", _passage(), mode="hint")
@@ -35,6 +36,7 @@ def test_hosted_hint_leaves_the_student_a_question(monkeypatch):
     assert why == "a sentence from the textbook passage was used because the model's draft repeated the previous reply"
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_extractive_reply_says_why_the_model_was_not_used(monkeypatch):
     monkeypatch.delenv("NCERT_MODEL_URL", raising=False)
     _, mode, why = socratic.grounded("Give me a hint.", "Electric current", _passage(), mode="hint")
@@ -104,6 +106,7 @@ def test_hosted_explanation_is_not_given_a_tacked_on_question(monkeypatch):
     assert mode == "hosted" and reply == "Think about charge flowing through a wire."
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_point_lesson_explains_and_hints_without_searching_again(ncert_client, monkeypatch):
     chapter = {"grade": 6, "subject": "maths", "book_code": "fegp1", "chapter": 2}
     definition = "A point marks a precise location and has no length, breadth or height."
@@ -134,6 +137,7 @@ def test_point_lesson_explains_and_hints_without_searching_again(ncert_client, m
     assert modes == ["explain", "hint", "explain"]
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_problem_context_guides_work_and_blocks_known_result(ncert_client, monkeypatch):
     passage = {**_passage(6, "maths"), "heading": "Division",
                "content": "Division shares items into equal groups. For example, 24 divided by 6 is 4."}
@@ -218,6 +222,7 @@ def test_catalogue_selection_scopes_chat_and_search(ncert_client, monkeypatch):
     assert hits[0]["material"]["url"].endswith("#page=8")
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_chapter_buttons_open_exact_sections_and_keep_context_for_a_typo(ncert_client, monkeypatch):
     chapter = {"grade": 10, "subject": "maths", "book_code": "jemh1", "chapter": 1}
     intro = {**_passage(), **chapter, "heading": "1.1 Introduction", "physical_page": 1,
@@ -384,7 +389,7 @@ def test_hosted_reply_uses_retrieved_evidence_and_backend_citation(ncert_client,
                 messages = json.loads(request.data)["messages"]
                 text = messages[1]["content"]
                 response = result
-            assert json.loads(text)["textbook_passage"] == _passage()["content"]
+            assert f"<reference_context>\n{_passage()['content'].strip()}\n</reference_context>" in text
             return io.BytesIO(json.dumps(response).encode())
 
     monkeypatch.setattr(socratic, "build_opener", lambda *args: ModelEndpoint())
@@ -490,6 +495,7 @@ class _ProblemModel:
 
 def test_word_problem_answer_is_blocked_even_when_the_exercise_detector_misses_it(ncert_client, monkeypatch):
     """Regression: the model said 'gives 30' to this word problem in explain mode. Classifier off, regex misses."""
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", "on")
     passage = _fta_passage()
     monkeypatch.setattr(ncert, "rank", lambda *args, **kwargs: [passage])
     monkeypatch.setattr(ncert, "cited_passage", lambda *args: passage)
@@ -542,7 +548,8 @@ def test_problem_classifier_is_off_with_templates():
     ("2, 3 and 7 are primes, so 42 = 2 x 3 x 7.", "What is a prime number?", False),  # no problem numbers
     ("Each group has 4 items.", "What is 24 ÷ 6?", True),
 ])
-def test_leaks_result_needs_no_stored_answer(reply, problem, leaks):
+def test_leaks_result_needs_no_stored_answer(reply, problem, leaks, monkeypatch):
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", "on")
     from app.services import guardrails
     assert guardrails.leaks_result(reply, problem) is leaks
 

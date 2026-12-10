@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .. import prompts
-from ..request_log import logged
+from ..request_log import log_qwen_body, logged
 from ..schemas import Action, Concept, Question
 from . import guardrails, llm, misconception, ncert, step_finder, trace
 
@@ -108,7 +108,7 @@ def chat(question: Question | None, learner_text: str, history: list[tuple[str, 
     provider = os.environ.get("SOCRATIC_PROVIDER", DEFAULT_PROVIDER).strip().lower()
     if provider in TEMPLATES_ONLY:
         return None
-    recent = "\n".join(f"{'Student' if role == 'learner' else 'Tutor'}: {text}" for role, text in history[-6:])
+    recent = "\n".join(f"{'Student' if role == 'learner' else 'Tutor'}: {text}" for role, text in history)
     prompt = f"{recent}\nStudent: {learner_text}" if recent else learner_text   # whole turns: nothing is cut
     system = (CHAT_SYSTEM.format(situation=situation, question=question.text, answer=question.answer) if question
               else TALK_SYSTEM.format(situation=situation, topics=topics or "the course topics"))
@@ -366,6 +366,7 @@ REDIRECT_OFF_TOPIC = "That's outside this course. Ask me about a topic from your
 REDIRECT_ANSWER = "I won't give the final answer, but I'll guide you to it. Which step is unclear?"
 TeachingMode = Literal["explain", "hint", "guide", "review"]
 GROUNDED_SYSTEM = prompts.get("grounded", "system")
+GROUNDED_USER = prompts.get("grounded", "user")
 _TEACHING_GOALS = {mode: prompts.PROMPTS["grounded"]["goals"][mode] for mode in ("explain", "hint", "guide", "review")}
 _LOOK_IT_UP = re.compile(
     r"\b(?:refer to|look (?:up|at)|read|check|see)\s+(?:the |your )?(?:ncert |textbook )?"
@@ -425,8 +426,10 @@ def estimated_tokens(text: str) -> int:
     return len(text) // CHARS_PER_TOKEN + 1
 
 
-def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, system: str | None = None) -> str | None:
-    """`system` replaces the [grounded] system prompt (tutor v2 sends its own); None keeps it."""
+def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, system: str | None = None,
+            history: list[dict] | None = None) -> str | None:
+    """`system` replaces the [grounded] system prompt (tutor v2 sends its own); None keeps it. `history` is earlier
+    turns as {"role": "user"|"assistant", "content"}, oldest first, sent as chat turns before this message."""
     url = os.getenv("NCERT_MODEL_URL", "").rstrip("/")
     key = os.getenv("NCERT_MODEL_API_KEY", "")
     if not url or not key:
@@ -447,13 +450,12 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, syst
         headers["Authorization"] = f"Bearer {key}"
     messages = [
         {"role": "system", "content": system or GROUNDED_SYSTEM.format(goal=_TEACHING_GOALS[mode])},
-        {"role": "user", "content": json.dumps(
-            # Sent whole: no part is cut. An input over the guard below is not sent at all.
-            {"textbook_passage": evidence, "topic_question": context, "student_message": question},
-            ensure_ascii=False,
-        )},
+        # Sent whole: no part is cut. An input over the guard below is not sent at all.
+        {"role": "user", "content": GROUNDED_USER.format(
+            reference_context=evidence.strip(), tutor_plan=context.strip(), student_question=question.strip())},
     ]
-    tokens = estimated_tokens(messages[0]["content"] + messages[1]["content"])
+    past = list(history or [])
+    tokens = estimated_tokens("".join(m["content"] for m in (*messages, *past)))
     if tokens > max_input_tokens():
         return _unavailable(f"the input (about {tokens} tokens) is over the model input limit of {max_input_tokens()}")
     try:
@@ -461,11 +463,12 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, syst
         if target.hostname.endswith(".hf.space"):
             result = llm.gradio_predict(url, key, messages[0]["content"], messages[1]["content"],
                                         float(os.getenv("NCERT_MODEL_TIMEOUT", "180")),
-                                        endpoint="predict_grounded", open_request=open_request)
+                                        endpoint="predict_grounded_chat" if past else "predict_grounded",
+                                        open_request=open_request, history=past or None)
         else:
-            request = Request(f"{url}/predict", headers=headers, data=json.dumps(
-                {"messages": messages, "max_new_tokens": 192}, ensure_ascii=False,
-            ).encode())
+            body = {"messages": [messages[0], *past, messages[1]], "max_new_tokens": 192}
+            log_qwen_body(f"{url}/predict", body)
+            request = Request(f"{url}/predict", headers=headers, data=json.dumps(body, ensure_ascii=False).encode())
             with logged(open_request)(request, timeout=20) as response:  # gradio_predict logs its own calls
                 result = json.loads(response.read(65536))
     except (OSError, ValueError, RuntimeError) as error:
@@ -490,11 +493,19 @@ def _hosted(question: str, context: str, evidence: str, mode: TeachingMode, syst
     return text.strip()
 
 
-def converse(message: str, context: str, evidence: str, system: str) -> tuple[str | None, str]:
+def _hosted_call(question: str, context: str, evidence: str, mode: TeachingMode, system: str | None,
+                 history: list[dict] | None) -> str | None:
+    """_hosted with only the arguments that are set, so tests can replace _hosted with a short lambda."""
+    extra = {key: value for key, value in (("system", system), ("history", history)) if value}
+    return _hosted(question, context, evidence, mode, **extra)
+
+
+def converse(message: str, context: str, evidence: str, system: str,
+             history: list[dict] | None = None) -> tuple[str | None, str]:
     """A short model reply with none of grounded()'s checks or fallbacks, and why there is none ("" when there
     is one). Tutor v2's lead-in before fixed text; the caller guards what it sends."""
     _HOSTED_FAILURE.set("")
-    reply = _hosted(message, context, evidence, "explain", system=system)
+    reply = _hosted_call(message, context, evidence, "explain", system, history)
     return reply, "" if reply else (_HOSTED_FAILURE.get() or "the model returned no reply")
 
 
@@ -515,7 +526,8 @@ def _draft_problem(reply: str, *, mode: TeachingMode, problem: str, solution) ->
 
 def grounded(question: str, context: str, passage: dict, *, mode: TeachingMode = "explain",
              previous_reply: str = "", problem: str = "", calculation: str = "",
-             system: str | None = None, focus_query: str | None = None) -> tuple[str, str, str]:
+             system: str | None = None, focus_query: str | None = None,
+             history: list[dict] | None = None) -> tuple[str, str, str]:
     """The reply, who wrote it ("hosted" or "extractive"), and for an extractive reply, what was used and why.
     `system` replaces the [grounded] system prompt for the model call (tutor v2); the checks and fallbacks are the same.
     A whole topic keeps only its chunks relevant to `focus_query` (default: the exercise and the student's message;
@@ -527,8 +539,11 @@ def grounded(question: str, context: str, passage: dict, *, mode: TeachingMode =
     evidence = ncert.passage_text(passage)
     solution = step_finder.arithmetic_value(calculation.replace("−", "-")) if calculation else None
     _HOSTED_FAILURE.set("")
-    reply = (_hosted(question, context, evidence, mode) if system is None
-             else _hosted(question, context, evidence, mode, system=system))
+    reply = _hosted_call(question, context, evidence, mode, system, history)
+    # OUTPUT_LEAK_GUARD off (the default): the Socratic model's reply is sent as written. The checks and the fixed
+    # or textbook text below are used only when the guard is on, or when the model gave no reply at all.
+    if reply and not guardrails.leak_guard_enabled():
+        return reply, "hosted", ""
     # Output guard for every mode: the exercise detector can miss a word problem, so check the reply itself.
     leaked = bool(reply) and guardrails.leaks_result(reply, problem or question)
     if not reply:

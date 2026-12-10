@@ -41,12 +41,12 @@ def world(monkeypatch):
     monkeypatch.setattr(lm, "stats", lambda db, l, c, concept: (1 if concept in w.readiness else 0, 0))
     monkeypatch.setattr(lm, "readiness", lambda db, l, c, concept: w.readiness[concept])
     monkeypatch.setattr(policy.mastery_policy, "threshold", lambda db, concept: 0.7)
-    monkeypatch.setattr(st, "recent_turns", lambda db, session, limit=8: [])
+    monkeypatch.setattr(st, "recent_turns", lambda db, session, limit=100: [])
 
     def grounded(text, context, passage, *, mode="explain", previous_reply="", problem="", calculation="",
-                 system=None, focus_query=None):
+                 system=None, focus_query=None, history=None):
         w.grounded.append({"context": context, "mode": mode, "passage": passage["passage_id"], "system": system,
-                           "focus_query": focus_query})
+                           "focus_query": focus_query, "history": history})
         return w.qwen, "hosted", ""
     w.qwen = "Each carbon shares electrons. What do you notice?"
     monkeypatch.setattr(responder.socratic, "grounded", grounded)
@@ -91,6 +91,7 @@ def test_no_step_back_without_graph_prerequisites(world, monkeypatch):
 
 # The chat that went wrong, through v2
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_wrong_number_is_judged_in_code_recorded_and_not_praised(world):
     world.qwen = "You're on the right track! Think about the bond between the two carbons. How many are there?"
     s = _asked()
@@ -102,6 +103,7 @@ def test_wrong_number_is_judged_in_code_recorded_and_not_praised(world):
     assert "counted the C-C bond twice" in world.grounded[0]["context"]
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_answer_key_never_shown_in_a_hint(world):
     world.qwen = "There are 7 bonds in all."
     s = _asked()
@@ -135,6 +137,64 @@ def test_wrong_answers_never_step_back_to_a_known_prerequisite(world):
     s.answered(False)
     _, move, _ = _turn(s, "8", Plan(intent="answer", move="step_back", option=None, judgement="wrong"))
     assert move.action == Action.HINT and not s.in_detour
+
+
+# Earlier chat for the reply model (V2_HISTORY)
+
+def test_previous_turn_is_sent_on_the_same_topic_when_on(world, monkeypatch):
+    monkeypatch.setenv("V2_HISTORY", "previous")
+    world.qwen = "Count the bonds around each carbon. How many does one carbon make?"
+    s = _asked()
+    _turn(s, "8", Plan(intent="answer", move="feedback", judgement="wrong"))
+    assert "Previous turn" not in world.grounded[0]["context"]          # nothing before the first turn
+    _turn(s, "i dont get it", Plan(intent="help", move="hint"))
+    assert world.grounded[1]["context"].endswith(
+        "Previous turn:\nStudent: 8\nTutor: Not quite yet. Count the bonds around each carbon. "
+        "How many does one carbon make?")
+
+
+def test_previous_turn_is_not_sent_when_off(world, monkeypatch):
+    monkeypatch.delenv("V2_HISTORY", raising=False)
+    s = _asked()
+    _turn(s, "8", Plan(intent="answer", move="feedback", judgement="wrong"))
+    _turn(s, "i dont get it", Plan(intent="help", move="hint"))
+    assert "Previous turn" not in world.grounded[1]["context"] and world.grounded[1]["history"] is None
+
+
+def test_previous_turn_is_not_sent_after_a_step_back(world, monkeypatch):
+    monkeypatch.setenv("V2_HISTORY", "previous")
+    world.readiness = {"valency": 0.4, "atoms": 0.9}
+    s = _asked()
+    _turn(s, "8", Plan(intent="answer", move="feedback", judgement="wrong"))
+    _, move, _ = _turn(s, "9", Plan(intent="answer", move="feedback", judgement="wrong"))
+    assert move.action == Action.BACKTRACK and "Previous turn" not in world.grounded[1]["context"]
+
+
+HISTORY = [("learner", "what is a covalent bond?"), ("tutor", "Atoms share electrons. What do they share?"),
+           ("learner", "  "), ("tutor", "x" * 1500)]
+
+
+def test_chat_history_is_sent_as_chat_messages(world, monkeypatch):
+    monkeypatch.setenv("V2_HISTORY", "chat")
+    s = _asked()
+    g = policy.gather(None, SESSION, s, "8")
+    move = policy.apply(None, SESSION, s, Plan(intent="answer", move="feedback", judgement="wrong"), g)
+    responder.respond(s, move, "8", HISTORY)
+    sent = world.grounded[0]
+    assert sent["history"][:2] == [{"role": "user", "content": "what is a covalent bond?"},
+                                   {"role": "assistant", "content": "Atoms share electrons. What do they share?"}]
+    assert len(sent["history"]) == 3 and sent["history"][2]["content"] == "x" * 1500   # sent whole
+    assert "Previous turn" not in sent["context"]                       # one form of history at a time
+
+
+@pytest.mark.parametrize("value", ["off", "previous", "bogus"])
+def test_chat_history_is_not_sent_unless_chat(world, monkeypatch, value):
+    monkeypatch.setenv("V2_HISTORY", value)
+    s = _asked()
+    g = policy.gather(None, SESSION, s, "8")
+    move = policy.apply(None, SESSION, s, Plan(intent="answer", move="feedback", judgement="wrong"), g)
+    responder.respond(s, move, "8", HISTORY)
+    assert world.grounded[0]["history"] is None
 
 
 def test_step_back_waits_until_the_learner_is_stuck(world):
@@ -196,6 +256,7 @@ def test_without_praise_keeps_negated_sentences():
 
 # Smoother replies
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_only_explain_gets_a_plain_explanation_without_filler(world):
     world.qwen = ("I understand you're frustrated. Let's try a different approach. Covalent bonds form when two "
                   "atoms share a pair of electrons. Carbon makes four of them.")
@@ -208,6 +269,7 @@ def test_only_explain_gets_a_plain_explanation_without_filler(world):
     assert "Socratic" not in sent["system"]                       # v2's own reply prompt, not v1's
 
 
+@pytest.mark.usefixtures("output_guard_on")
 def test_question_only_explanation_is_replaced_by_textbook_sentences(world):
     world.qwen = "I understand you're frustrated. What do you think happens when two atoms share electrons?"
     s = st.State()

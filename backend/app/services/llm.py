@@ -16,7 +16,7 @@ import re
 
 from fastapi import HTTPException
 
-from ..request_log import logged
+from ..request_log import log_qwen_body, logged
 
 PROVIDERS = ("gemini", "openai", "anthropic", "ollama", "qwen_finetuned")
 DEFAULT_PROVIDER = os.environ.get("LLM_PROVIDER", "gemini").lower()
@@ -160,15 +160,18 @@ class Anthropic(Provider):
             yield from s.text_stream
 
 
-def gradio_predict(url, key, system, message, timeout, *, endpoint="predict", open_request=None):
-    """Queue a Gradio prediction and return the first output from its event stream."""
+def gradio_predict(url, key, system, message, timeout, *, endpoint="predict", open_request=None, history=None):
+    """Queue a Gradio prediction and return the first output from its event stream. `history` (a list of
+    {"role", "content"} turns) is sent as a JSON string between system and message, for predict_grounded_chat."""
     import json
     import urllib.request
 
     open_request = logged(open_request or urllib.request.urlopen)
     url =f"{url.rstrip('/')}/gradio_api/call/{endpoint}"
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
-    queued = urllib.request.Request(url, data=json.dumps({"data": [system, message]}).encode(), headers=headers)
+    data = [system, message] if history is None else [system, json.dumps(history, ensure_ascii=False), message]
+    log_qwen_body(url, {"data": data})
+    queued = urllib.request.Request(url, data=json.dumps({"data": data}).encode(), headers=headers)
     with open_request(queued, timeout=timeout) as response:
         result = json.loads(response.read(4096))
     event_id = result.get("event_id") if isinstance(result, dict) else None
@@ -217,6 +220,7 @@ class QwenFinetuned(Provider):
             return result.strip() if isinstance(result, str) else ""
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         body = {"messages": messages, "max_new_tokens": min(max_tokens, self.MAX_NEW_TOKENS)}
+        log_qwen_body(url + "/predict", body)
         request = urllib.request.Request(
             url + "/predict", data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
