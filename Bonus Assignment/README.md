@@ -4,6 +4,8 @@
 
 Study Desk is a separate Universal AI Tutor prototype for onboarding a syllabus and tutoring from its own readings. Learners choose a published edition, explore its topics, ask for a Socratic hint, open a citation at its original location, and practise when reviewed questions are available. The prototype automates extraction, indexing and outline proposals. It uses reviewed prerequisite links and practice items for adaptive study.
 
+**[Open Study Desk on Hugging Face](https://21f1006125-universal-study-desk.hf.space/)**
+
 - [Final technical report](Report.md) · [Print-ready PDF](Report.pdf)
 - [Benchmark results and evidence](benchmark/RESULTS.md)
 - [Operations and deployment](docs/OPERATIONS.md)
