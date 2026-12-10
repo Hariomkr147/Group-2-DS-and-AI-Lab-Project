@@ -22,7 +22,7 @@ Choose a course pack for graded chat, practice and diagnostics, or choose the NC
 
 Sign-in, open sessions and active assessments survive reload in the same browser tab. A message retry keeps its request ID so the backend can return an already saved reply. Learners sharing the team account also share progress totals.
 
-The visual design uses paper-toned surfaces and a serif display face for textbook hierarchy. Teal marks primary actions and the selected concept. Layout rhythm changes from compact navigation to wide working space. Motion is limited to control feedback.
+The visual design ("Bright classroom", see [DESIGN.md](DESIGN.md)) uses white working surfaces, teal for actions and a marigold highlighter for the selected concept, hints and mastery. Headings use Bricolage Grotesque and everything else Figtree, both self-hosted in `src/fonts`. Motion marks a reply arriving and stops under reduced motion. Enter sends a message; Shift + Enter adds a line.
 
 ## Browser checks
 

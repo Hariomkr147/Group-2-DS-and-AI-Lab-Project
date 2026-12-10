@@ -43,7 +43,7 @@ export default function Workspace({ user }) {
         {error ? <><p className="error" role="alert">{error}</p><button onClick={() => { setError(''); setRetry(retry + 1); }}>Retry loading courses</button></> : <p role="status">Loading courses…</p>}
       </section> : !course ? <section className="status-page"><h1>No courses available</h1><p>Ask the project team to add a course.</p></section> : <>
         <div className="course-heading">
-          <div><p className="label">{course.id === NCERT ? 'Textbook study' : course.subject}</p><h1>{course.title}</h1></div>
+          <div><h1>{course.title}</h1><p className="label">{course.id === NCERT ? 'Textbook study' : course.subject}</p></div>
           <label className="course-control">Course<select value={course.id} onChange={(event) => open({ course_id: event.target.value })}>
             {courses.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
           </select></label>
