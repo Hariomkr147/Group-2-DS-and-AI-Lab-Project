@@ -22,9 +22,15 @@ export default function Login({ onLogin }) {
   return (
     <main id="main" className="login-page" tabIndex={-1}>
       <section className="login-intro">
-        <p className="label">IIT Madras BS · Group 2</p>
-        <h1>Work through<br />the question.</h1>
-        <p>Explore NCERT maths and science with guided questions, worked steps, and textbook references.</p>
+        <h1>Work through<br />the <span className="highlight">question.</span></h1>
+        <p className="lede">Explore NCERT maths and science with guided questions, worked steps, and textbook references.</p>
+        <figure className="sample-chat" aria-label="Sample conversation with the tutor">
+          <figcaption className="label">Sample conversation</figcaption>
+          <p className="you"><b>You</b>Is 1/2 + 1/3 equal to 2/5?</p>
+          <p><b>Tutor</b>Before we add them: what do two fractions need to share first?</p>
+          <p className="you"><b>You</b>The same denominator?</p>
+        </figure>
+        <p className="label credit">IIT Madras BS · Group 2</p>
       </section>
       <form className="login-form" onSubmit={submit}>
         <h2>Sign in</h2>

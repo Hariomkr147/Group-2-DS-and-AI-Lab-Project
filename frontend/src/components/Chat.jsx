@@ -46,6 +46,9 @@ export default function Chat({ session, pending, sending, steps = [], startupErr
   const history = useRef(null);
   const input = useRef(null);
   const turns = session?.history ?? [];
+  // Turns loaded with the session render still; only ones that arrive while the learner watches animate in.
+  const loaded = useRef(null);
+  if (session && loaded.current === null) loaded.current = turns.length;
   const canAskForHint = session?.current_concept && turns.at(-1)?.detail?.action !== 'done';
 
   useEffect(() => {
@@ -71,7 +74,7 @@ export default function Chat({ session, pending, sending, steps = [], startupErr
           <h2>Where are you stuck?</h2>
           <p>{isTextbook ? 'Ask about a textbook topic or paste the question you’re working on.' : 'Pick a concept to begin, or type a question in your own words.'}</p>
         </div> : turns.map((turn, index) => (
-          <article className={`turn ${turn.role}`} key={turn.request_id ?? index}>
+          <article className={`turn ${turn.role}${index >= loaded.current ? ' fresh' : ''}`} key={turn.request_id ?? index}>
             <div className="turn-label">{turn.role === 'tutor' ? 'Tutor' : 'You'}{turn.detail?.action && <span>{ACTION_LABEL[turn.detail.action]}</span>}</div>
             <div className="turn-content"><RichText text={turn.text} /></div>
             {turn.detail?.wrong_step && <p className="feedback">Check step {turn.detail.wrong_step} of your working.</p>}
@@ -83,8 +86,8 @@ export default function Chat({ session, pending, sending, steps = [], startupErr
             </details>}
           </article>
         ))}
-        {pending && <article className="turn learner"><div className="turn-label">You <span>{sending ? 'Responding…' : 'Awaiting confirmation'}</span></div><div className="turn-content">{pending.text}</div></article>}
-        {pending && sending && <article className="turn tutor working" aria-live="polite" aria-busy="true">
+        {pending && <article className="turn learner fresh"><div className="turn-label">You <span>{sending ? 'Responding…' : 'Awaiting confirmation'}</span></div><div className="turn-content">{pending.text}</div></article>}
+        {pending && sending && <article className="turn tutor working fresh" aria-live="polite" aria-busy="true">
           <div className="turn-label">Tutor <span>Working behind the scenes…</span></div>
           {steps.length ? <Steps steps={steps} live /> : <p className="trace-waiting">Sending your message…</p>}
         </article>}
@@ -98,7 +101,7 @@ export default function Chat({ session, pending, sending, steps = [], startupErr
         <div className="composer-label">
           <label htmlFor="working">Your question or answer</label>
           <span className="tip">
-            <button type="button" className="tip-button" aria-label="About this tutor" aria-describedby="ai-note">ⓘ</button>
+            <button type="button" className="tip-button" aria-label="About this tutor" aria-describedby="ai-note"><Icon name="info" /></button>
             <span id="ai-note" role="tooltip" className="tip-text">The tutor is an AI assistant and can make mistakes. Please check important answers with your textbook or teacher.</span>
           </span>
         </div>
@@ -112,6 +115,7 @@ export default function Chat({ session, pending, sending, steps = [], startupErr
             }
           }} />
         <div className="composer-footer">
+          <p className="muted send-hint"><kbd>Enter</kbd> to ask · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</p>
           <div className="actions">
             {canAskForHint && <button type="button" disabled={Boolean(pending)} onClick={() => onSend('Can I have a hint?')}>Ask for a hint</button>}
             <button className="primary" disabled={!text.trim() || !session || Boolean(pending)}><Icon name="send" />{sending ? 'Responding…' : 'Ask'}</button>
