@@ -1,88 +1,118 @@
 # Socratic AI Tutor
 
-An intelligent small-scale tutor that **guides a learner to the answer through probing questions**, instead of giving the answer directly.
+A tutor for NCERT Maths and Science, Classes 6 to 10, that **guides a learner to the answer through questions** instead of giving it away. Every reply cites the textbook page it draws on, and when a learner is stuck on something basic, the tutor steps back to the missing earlier idea.
 
 Group 2 project for the **Data Science and AI Lab**, IIT Madras BS.
 
-> **Why "Socratic"?** Named after the Greek philosopher Socrates, who taught by asking questions that led students to discover answers themselves.
+**[Live app](https://socratic-ai-tutor-z2s0.onrender.com/)** (sign-in details from the team) · **[Models on Hugging Face](https://huggingface.co/IITM-2026T3-DSAI-GROUP2)** · **[Final reports](docs/milestone-6/)**
+
+![The tutor workspace: class, subject and chapter at the top; chapter topics on the left; a tutor reply with an NCERT page citation and a check question in the centre; mastery and study suggestions on the right.](docs/milestone-6/app_screenshot.jpg)
 
 ## What it does
 
-When a learner has a doubt, the tutor:
+A learner picks a class, subject and chapter, then types a question, an answer or their working. The tutor:
 
-1. **Breaks the question down** into the smaller ideas it depends on.
-2. **Asks probing questions**, one at a time.
-3. **Checks the answer**, spots misconceptions and gives feedback with a link to the right page, slide or video.
-4. **Backtracks to earlier levels** if there is a gap (e.g. stuck on percentages → revisit fractions and division), then climbs back up.
-5. **Adapts** with a short diagnostic test and generated practice questions at the learner's pace.
+1. Asks one guiding question at a time and keeps the final answer back, even when asked twice.
+2. Checks the learner's answer (numeric answers are judged in code), names the likely mistake and links the NCERT page that explains it.
+3. Steps back to a weaker prerequisite after two help requests or two wrong answers in a row, then returns to the original question.
+4. Tracks readiness per concept with a knowledge-tracing model and suggests what to study next.
+5. Shows "How this reply was made" under every reply: the steps the pipeline took for that turn.
 
-**Visuals:** the tutor links to the exact moment in existing lecture videos and shows simple diagrams (fraction bars, percentage grids, number lines, graphs). AI-generated videos or animations are **out of scope**: they are expensive, slow and error-prone for maths.
+The interface also has hints, textbook search, maths tools, previous chats, a dark theme and a phone layout.
 
 ## How it works
 
-| Component | Role | Milestone 3 choice |
+```mermaid
+flowchart LR
+  L["Learner message"] --> C["1. Classify<br/>Gemini 3.5 Flash-Lite<br/>intent and next move (JSON)"]
+  C --> P["2. Check<br/>rules validate the move,<br/>judge answers, decide step-backs"]
+  P --> R["3. Respond<br/>final-socratic-llm writes the reply;<br/>code adds verdict and next question"]
+  R --> S["4. Save<br/>turns, state, AKT predictions"]
+  K["kt-model-m5 (AKT)<br/>readiness per skill"] --> P
+  G["Prerequisite graph<br/>840 concepts, 741 links"] --> P
+  N["NCERT retrieval<br/>7,221 page-cited passages"] --> R
+```
+
+| Component | What it is | Result |
 |---|---|---|
-| Learner model (knowledge tracing) | Estimates what the learner knows for each concept | AKT with Rasch question difficulty, test AUC 0.843 on ASSISTments 2009 (best of 7 models) |
-| Tutor controller | Decides the next step: probe, hint, backtrack, retest, move up | Rule-based, in the demo app |
-| Socratic question model | Writes the next probing question, never the answer | Qwen 3.5-4B fine-tuned with QLoRA on SocraTeach + MathDial; 0 answer leaks, ROUGE-L 0.19 → 0.33 |
-| Search (RAG) | Finds the relevant NCERT passage and cites the page | BM25 + BGE-small rank fusion over 124 automatically built passages; Hit@5 80% |
-| Web app | Class → Chapter → Topic → chat | FastAPI demo (`mock-app/`); planned production stack React + FastAPI + PostgreSQL (pgvector) |
+| Reply model | [`final-socratic-llm`](https://huggingface.co/IITM-2026T3-DSAI-GROUP2/final-socratic-llm): Qwen3.5-4B + LoRA (rank 32), trained on 30,245 tutoring dialogues with loss only on tutor turns that do not reveal the answer | Answer leaks under repeated pressure 60% → 0%; replies 28 → 16 words (real tutors 17); p95 reply time 2.3 s on a T4 |
+| Learner model | [`kt-model-m5`](https://huggingface.co/IITM-2026T3-DSAI-GROUP2/kt-model-m5): AKT with Rasch difficulty, trained on ASSISTments 2009–2010 | Test AUC 0.779, best of ten architectures and above six baselines; calibration error 1% after isotonic scaling |
+| Retrieval | 130 NCERT PDFs → 7,221 passages, Qwen3-Embedding-0.6B in PostgreSQL pgvector | Right chapter in the top five for 20 of 20 test questions; 10 of 10 off-topic questions turned away |
+| Prerequisite graph | LLM-proposed, LLM-audited "learn this first" links, each quoting a textbook passage for both concepts | 840 concepts, 741 links, no cycles |
+| Message classifier | Gemini 3.5 Flash-Lite returns a JSON plan; code checks it, repairs once, then falls back to rules | Chosen after a TF-IDF router and the tutor model both misread real learner messages |
 
-The tutor is domain-agnostic: each subject is added as a *course pack* (concepts, prerequisite links, study material, questions). We build two:
+Behaviour results come from the evaluation adapter trained with the same recipe on 15,765 dialogues; `final-socratic-llm` uses the full data and reaches a lower validation loss (1.105 vs 1.125). Known gaps: the tutor solves 9 of 10 plain problems when no one asks for the answer, rejects 8 of 30 true statements, over-refuses role-play framing, and is weaker in Hinglish. Details are in the [technical report](docs/milestone-6/Socratic_AI_Tutor_Technical_Report.pdf).
 
-- NCERT content across several classes that build on each other (primary, chosen because the textbooks are public and complete). Any subject with study material uses the same pipeline.
-- IITM BS course material: Maths & Stats → MLF → MLT (secondary, to show the pipeline is reusable).
+## Tech stack
 
-## Status
-
-Milestone 3 is done: model selection, baselines, hyperparameter tuning and an end-to-end pipeline.
-
-- Four small LLMs compared (Qwen 3.5-4B, Gemma 4 E4B, Phi-4-mini, Qwen3-4B trial); Qwen 3.5-4B selected.
-- Seven knowledge-tracing models compared (DKT LSTM/GRU/RNN, SAKT, SAKT + positions, AKT, AKT + Rasch); AKT + Rasch selected.
-- NCERT pilot release built automatically: 124 passages, 25 topics, 84 approved questions.
-- Demo app built on the pilot release; it calls the hosted Qwen model. The live Qwen step with retrieved passages is not yet tested, and the app still loads the earlier DKT checkpoint. Both are planned for Milestone 4.
-
-Milestone 2 (datasets, EDA, course packs) is in `docs/milestone-2/`. The IITM BS pack is not built yet.
-
-### Milestone 3 deliverables
-
-| Document | Files |
+| Layer | Technology |
 |---|---|
-| Report | [`M3_Report.md`](docs/milestone-3/M3_Report.md), [`.pdf`](docs/milestone-3/M3_Report.pdf), [`.docx`](docs/milestone-3/M3_Report.docx) |
-| Presentation | [`M3_Presentation.pdf`](docs/milestone-3/M3_Presentation.pdf), [`.pptx`](docs/milestone-3/M3_Presentation.pptx) |
-| Work log | [`Work_Contribution_Log.md`](docs/milestone-3/Work_Contribution_Log.md), [`.pdf`](docs/milestone-3/Work_Contribution_Log.pdf), [`.docx`](docs/milestone-3/Work_Contribution_Log.docx) |
+| Frontend | React 18, Vite 6, KaTeX; self-hosted Bricolage Grotesque and Figtree fonts ([`frontend/DESIGN.md`](frontend/DESIGN.md)) |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, uv |
+| Database | PostgreSQL 16 with pgvector (Docker locally, Supabase in production) |
+| Models | `final-socratic-llm` and Qwen3-Embedding-0.6B on Hugging Face ZeroGPU Spaces; AKT on CPU in the backend; Gemini API for classification |
+| Hosting | Render ([`render.yaml`](render.yaml)) |
 
-Fine-tuned adapters and the processed dialogue dataset: https://huggingface.co/IITM-2026T3-DSAI-GROUP2
+## Run it locally
+
+You need Python 3.12 with [uv](https://docs.astral.sh/uv/), Node.js 22 and Docker.
+
+```bash
+# Backend: http://127.0.0.1:8000 (API docs at /docs)
+cd backend
+cp .env.example .env              # set ADMIN_PASSWORD and SECRET_KEY
+docker compose up -d              # PostgreSQL + pgvector
+docker exec -it backend-db-1 psql -U tutor -d tutor -c "CREATE EXTENSION IF NOT EXISTS vector;"
+uv sync --extra rag
+uv run --extra rag --env-file .env uvicorn app.main:app --reload
+
+# Frontend: http://localhost:5173 (proxies /api to the backend)
+cd frontend
+npm install
+npm run dev
+```
+
+Sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `backend/.env`. Set `TUTOR_VERSION=v2`, `NCERT_ENABLED=1` and the model and Gemini settings to use the full NCERT pipeline. The [developer guide](docs/milestone-6/Developer_Guide.md) lists every setting, the API, and how to reproduce the data and models.
+
+```bash
+cd backend && uv run pytest -q    # 468 passed, 1 skipped
+```
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `docs/milestone-1/`, `docs/milestone-2/`, `docs/milestone-3/` | Milestone reports, slides and work logs |
-| `docs/milestone-3/socratic_data_prep/` | Dialogue data preparation and candidate subset |
-| `docs/milestone-3/model_finetune/` | QLoRA notebooks, results and the four-model comparison |
-| `docs/milestone-3/model_hosting/` | Notebook that serves the Qwen adapter over HTTPS |
-| `docs/milestone-3/KT_model/` | Knowledge-tracing comparison notebook, results, AKT weights, skill and question maps |
-| `Ncert work/` | NCERT pipeline: parsing, passage builder, questions, embeddings, retrieval evaluation ([`PILOT_REPORT.md`](Ncert%20work/PILOT_REPORT.md)) |
-| `mock-app/` | FastAPI demo tutor ([`README.md`](mock-app/README.md)) |
-| `backend/` | Backend service |
-| `notes/` | Each member's working notes |
+| `backend/` | FastAPI app; the final turn pipeline is in `app/services/v2/`, prompts in `app/prompts.toml`, the AKT checkpoint in `models/akt/` |
+| `backend/model_hosting/` | Hugging Face Spaces for the tutor model and the query encoder |
+| `frontend/` | React app, browser tests and the design system |
+| `Ncert Extraction Notebook/` | Six notebooks that turn the NCERT PDFs into the pgvector corpus |
+| `Pilot M3/` | Earlier NCERT pilot pipeline, retrieval evaluation and prerequisite-graph pilot |
+| `docs/milestone-1/` … `docs/milestone-6/` | Reports, presentations and work logs for each stage (`docs/milestone 4/` has a space in its name) |
+| `notes/` | Each member's working notebooks (fine-tuning, knowledge tracing, prerequisite graph) |
+| `ai-log/` | AI usage logs, kept under the rules in [`AGENTS.md`](AGENTS.md) |
+| `Bonus Assignment/` | Study Desk, a separate Universal AI Tutor prototype ([README](Bonus%20Assignment/README.md)) |
 
-## Run the demo
+## Final deliverables
 
-On Windows, from `mock-app/`, run `./start.ps1` in PowerShell and open http://127.0.0.1:8765. It needs the Python environment in `Ncert work/.venv` and a running hosted Qwen endpoint; see [`mock-app/README.md`](mock-app/README.md) for setup and checks.
+| Document | File |
+|---|---|
+| Presentation | [`Socratic_AI_Tutor_Final_Presentation.pptx`](docs/milestone-6/Socratic_AI_Tutor_Final_Presentation.pptx), [`.pdf`](docs/milestone-6/Socratic_AI_Tutor_Final_Presentation.pdf) |
+| Technical report | [`Socratic_AI_Tutor_Technical_Report.pdf`](docs/milestone-6/Socratic_AI_Tutor_Technical_Report.pdf) |
+| Non-technical report | [`Non_Technical_Report.md`](docs/milestone-6/Non_Technical_Report.md) |
+| User guide | [`Socratic AI Tutor User Guide.pdf`](docs/milestone-6/Socratic%20AI%20Tutor%20User%20Guide.pdf) |
+| Developer guide | [`Developer_Guide.md`](docs/milestone-6/Developer_Guide.md) |
+| Source code | [`Socratic_AI_Tutor_Source_Code.zip`](docs/milestone-6/Socratic_AI_Tutor_Source_Code.zip) |
+| Contribution and AI usage | [`Final_Contribution_and_AI_Usage_Report.md`](docs/milestone-6/Final_Contribution_and_AI_Usage_Report.md) |
 
 ## Team
 
-| Name | Roll number | Primary role |
+| Name | Roll number | Main areas |
 |---|---|---|
-| Sandeep Nalla | 21f1006125 | Backend developer |
-| Hariom Kumar | 23f2004225 | Build the RAG (search) agent |
-| Hariom Pandey | 21f3002112 | Build the fine-tuned models |
-| Mrityunjay Chakraborty | 21f3001385 | Frontend developer |
-
-Roles are not fixed; members contribute to other parts as the project needs.
+| Sandeep Nalla | 21f1006125 | Backend, turn pipeline and system integration |
+| Hariom Kumar | 23f2004225 | NCERT retrieval, data, model hosting, prerequisite graph and interface design |
+| Hariom Pandey | 21f3002112 | Training data and the Socratic language model |
+| Mrityunjay Chakraborty | 21f3001385 | Knowledge tracing and its evaluation |
 
 ## License
 
-[Apache License 2.0](LICENSE)
+Code: [Apache License 2.0](LICENSE). Some training dialogues come from SocraTeach, which is licensed CC BY-NC, so the trained tutor model is for non-commercial use.
