@@ -83,10 +83,24 @@ def test_gather_offers_only_relevant_topics_and_graph_prerequisites(world):
     assert "step_back" in g.inp.allowed and g.inp.topic_excerpt.startswith("Carbon")
 
 
-def test_no_step_back_without_graph_prerequisites(world, monkeypatch):
+def test_no_step_back_without_any_prerequisites(world, monkeypatch):
     world.prereqs = []
+    monkeypatch.setattr(policy.ncert, "_query", lambda statement, scope, **extra: [])   # no embedding match either
     g = policy.gather(None, SESSION, _asked(), "no idea")
     assert "step_back" not in g.inp.allowed
+
+
+def test_embedding_prerequisites_when_the_graph_has_none(world, monkeypatch):
+    world.prereqs = []
+    calls = []
+
+    def query(statement, scope, **extra):
+        calls.append(statement is policy.ncert._PREREQUISITES)
+        return [{**DALTON, "score": 0.6}] if statement is policy.ncert._PREREQUISITES else []
+    monkeypatch.setattr(policy.ncert, "_query", query)
+    g = policy.gather(None, SESSION, _asked(), "no idea")
+    assert calls == [True] and "step_back" in g.inp.allowed
+    assert [(o.kind, o.topic.passage_id) for o in g.inp.options] == [("prerequisite", "p-dalton")]
 
 
 # The chat that went wrong, through v2
@@ -129,6 +143,14 @@ def test_second_wrong_answer_steps_back_to_a_weak_prerequisite_even_on_a_hint_pl
     _, move, reply = _turn(s, "8", Plan(intent="answer", move="feedback", judgement="wrong"))
     assert move.action == Action.BACKTRACK and s.topic.passage_id == "p-valence" and s.stack[0].passage_id == "p-bonds"
     assert "earlier idea" in reply.reply and "did not ask" in world.grounded[0]["context"]
+
+
+def test_second_wrong_answer_steps_back_to_an_untried_prerequisite_on_a_hint_plan(world):
+    world.readiness = {"atoms": 0.9}                                     # valency untried: checked, as in v1
+    s = _asked()
+    s.answered(False)
+    _, move, _ = _turn(s, "8", Plan(intent="answer", move="feedback", judgement="wrong"))
+    assert move.action == Action.BACKTRACK and s.topic.passage_id == "p-valence"
 
 
 def test_wrong_answers_never_step_back_to_a_known_prerequisite(world):
@@ -204,6 +226,16 @@ def test_step_back_waits_until_the_learner_is_stuck(world):
     assert first.action == Action.HINT and not s.in_detour                # one help request is not stuck
     second = policy.apply(None, SESSION, s, Plan(intent="help", move="step_back", option=2), g)
     assert second.action == Action.BACKTRACK and s.topic.passage_id == "p-dalton"   # the planner's choice
+
+
+def test_stuck_steps_back_even_when_the_planner_gives_a_hint(world):
+    world.readiness = {"valency": 0.9, "atoms": 0.95}                    # known prerequisites still count when stuck
+    s = _asked()
+    g = policy.gather(None, SESSION, s, "don't know")
+    first = policy.apply(None, SESSION, s, Plan(intent="help", move="hint"), g)
+    assert first.action == Action.HINT and not s.in_detour
+    second = policy.apply(None, SESSION, s, Plan(intent="help", move="hint"), g)
+    assert second.action == Action.BACKTRACK and s.topic.passage_id == "p-valence" and s.help_streak == 0
 
 
 def test_frustration_gets_a_hint_not_a_redirect(world):

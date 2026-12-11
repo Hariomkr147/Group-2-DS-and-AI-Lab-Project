@@ -23,6 +23,7 @@ def v2(ncert_client, monkeypatch):
     monkeypatch.setattr(ncert, "cited_passage", lambda chapter, pid: BONDS)
     monkeypatch.setattr(ncert, "rank", lambda *a, **kw: [])
     monkeypatch.setattr(ncert, "graph_prerequisites", lambda row, limit=2: [])
+    monkeypatch.setattr(ncert, "prerequisites", lambda row, limit=2: [])
     monkeypatch.setattr(ncert, "topic_concepts", lambda topic: [])
     monkeypatch.setattr(ncert, "catalogue", lambda grade, subject: [])
     plans, hosted = [], []

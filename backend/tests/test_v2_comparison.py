@@ -32,6 +32,7 @@ def v2(ncert_client, monkeypatch):
     monkeypatch.setattr(ncert, "cited_passage", lambda chapter, pid: {"p-sea": SEA, "p-land": LAND}.get(pid))
     monkeypatch.setattr(ncert, "topic_passage", lambda chapter, heading: SEA if "Sea" in heading else LAND)
     monkeypatch.setattr(ncert, "graph_prerequisites", lambda row, limit=2: [])
+    monkeypatch.setattr(ncert, "prerequisites", lambda row, limit=2: [])
     monkeypatch.setattr(ncert, "topic_concepts", lambda topic: [])
     monkeypatch.setattr(ncert, "catalogue", lambda grade, subject: [])
     plans = []

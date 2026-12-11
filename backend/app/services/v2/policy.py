@@ -11,17 +11,17 @@ Rules kept in code, whatever the plan says:
   the topic menu rather than a guess. A study question with no topic open and no option
   is taught without a passage (_unsourced): no topic opens and no answer is recorded. Teaching an option the band marks "confirm" asks
   "Do you mean ...?" first (State.offered); the reply is read in tutor.py before the next plan.
-- Prerequisite options come from the learning graph only. V2_EMBEDDING_PREREQUISITES=1 also allows v1's
-  nearest-in-meaning fallback.
+- Prerequisite options come from ncert.prerequisites, as in v1: the learning graph first, then earlier topics
+  nearest in meaning (embeddings) when the graph has none for the topic.
 - A number answer to a number key is judged in code; otherwise the planner's judgement is used. Each judged
   answer is recorded for the learner model (AKT): on the chapter and on the topic's graph concepts, like v1.
 - Step back only when the learner is stuck (ncert_path.STUCK_LIMIT help requests in a row) or got the question
-  wrong ncert_path.WRONG_LIMIT times. After wrong answers, never to a prerequisite already known (readiness at or
-  above its mastery_policy threshold). When wrong answers reach the limit and an answered prerequisite is below its
-  threshold, code steps back even if the planner chose a hint. Otherwise a planner step back becomes a hint.
+  wrong ncert_path.WRONG_LIMIT times, as in v1, whatever move the planner chose. When stuck, any prerequisite may be
+  taught. After wrong answers, a prerequisite below its threshold or untried (to check it), never one already
+  known (readiness at or above its mastery_policy threshold): the gap is then in this topic. Before either limit, a
+  planner step back becomes a hint. The planner's chosen prerequisite is taken when it qualifies; else the weakest.
 """
 import logging
-import os
 import re
 from dataclasses import dataclass, field
 
@@ -191,9 +191,7 @@ def _add_topics(options: list[Option], seen: set[str], rows: list[dict], is_scop
 
 def _prerequisite_rows(st: State, passage: dict) -> list[dict]:
     try:
-        rows = ncert.graph_prerequisites(passage, PREREQUISITE_OPTIONS) if ncert.graph_enabled() else []
-        if not rows and os.getenv("V2_EMBEDDING_PREREQUISITES", "").strip() == "1":
-            rows = ncert.prerequisites(passage, PREREQUISITE_OPTIONS)
+        rows = ncert.prerequisites(passage, PREREQUISITE_OPTIONS)   # graph first, then embeddings, as in v1
     except HTTPException:
         return []
     return ncert_path.new_ones(rows, passage, [t.model_dump() for t in st.stack])
@@ -209,6 +207,10 @@ def apply(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered) -> 
     st.help_streak = st.help_streak + 1 if p.intent in ("help", "frustrated") and st.topic else 0
     if st.asked and (p.move == "feedback" or (p.intent == "answer" and p.move in ("hint", "step_back"))):
         return _feedback(db, session, st, p, g)        # an answer is judged and recorded whatever the move
+    if _trigger(st) == "stuck" and p.move != "return":  # still lost after help: step back whatever the plan, as in v1
+        stepped = _step_back(db, session, st, p, g, "stuck")
+        if stepped:
+            return stepped
     if p.move == "redirect":
         reply, label = REDIRECTS[p.intent]
         return Move(Action.REDIRECT, label, fixed=reply)
@@ -334,7 +336,7 @@ def _feedback(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered)
                     lead="Yes, that's right. ", question=p.next_question if st.asked else None, judgement="correct",
                     brief="The learner answered correctly. In one or two sentences, say why it is right.")
     if _trigger(st) == "wrong_answers":
-        stepped = _step_back(db, session, st, p, g, "wrong_answers", forced_only=p.move != "step_back")
+        stepped = _step_back(db, session, st, p, g, "wrong_answers")
         if stepped:
             return stepped
     slip = f" The likely mistake: {p.misconception}." if p.misconception else ""
@@ -372,17 +374,14 @@ def _record(db: Session, session: SessionRow, topic: Topic, correct: bool) -> No
                f"answer recorded as {'right' if correct else 'not right yet'} on “{topic.title}”")
 
 
-def _step_back(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered, trigger: str | None,
-               forced_only: bool = False) -> Move | None:
-    """Step back to a prerequisite, or None to stay. `forced_only`: the planner did not ask for it, so step back
-    only to a prerequisite the learner has answered and is below its threshold."""
+def _step_back(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered, trigger: str | None) -> Move | None:
+    """Step back to a prerequisite, or None to stay, as v1 does (tutor._step_back, one level). After wrong answers,
+    only to one below its threshold or untried; when stuck, to any."""
     if trigger is None or st.topic is None:
         return None
     ranked = _weakest_first(db, session, list(g.prerequisites.values()))
     if trigger == "wrong_answers":
         ranked = [r for r in ranked if r[0] != KNOWN]   # the gap is in this topic, not below it
-    if forced_only:
-        ranked = [r for r in ranked if r[0] == GAP]
     chosen = p.chosen(g.inp)
     pick = next((r for r in ranked if chosen and chosen.kind == "prerequisite"
                  and r[3]["passage_id"] == chosen.topic.passage_id), ranked[0] if ranked else None)
