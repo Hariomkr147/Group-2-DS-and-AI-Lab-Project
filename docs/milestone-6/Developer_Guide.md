@@ -124,7 +124,7 @@ Copy `backend/.env.example`. Keep `.env` out of git; CI fails if one is committe
 | `APP_ENV` | `production` refuses to start without secrets and hides `/docs` | development |
 | `CORS_ORIGINS`, `TOKEN_MINUTES`, `MESSAGES_PER_MINUTE` | Allowed origins; token life; message rate limit | localhost 3000/5173; 480; 30 |
 | `TUTOR_VERSION` | `v2` selects the final NCERT pipeline | `v1` |
-| `V2_PLANNER_PROVIDER` | v2 classifier: `gemini`, `gemini:<model id>`, or `templates` (rules only) | `gemini` (model from `GEMINI_MODEL`) |
+| `V2_PLANNER_PROVIDER` | v2 classifier: `gemini`, `gemini:<model id>`, or `templates` (rules only) | `gemini:gemini-3.5-flash-lite` |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini Developer API key (or Google ADC with `GOOGLE_CLOUD_PROJECT`); default model | `gemini-3-flash-preview` |
 | `MESSAGE_CLASSIFIER_PROVIDER` | v1 message, turn, problem and path labels; memory capture | `qwen_finetuned` (Render: `gemini:gemini-3.5-flash-lite`) |
 | `MISCONCEPTION_PROVIDER` | Explains a wrong method | follows `SOCRATIC_PROVIDER` (Render: `gemini:gemini-3.5-flash-lite`) |
@@ -142,7 +142,6 @@ Copy `backend/.env.example`. Keep `.env` out of git; CI fails if one is committe
 | `KT_MODEL` | `akt` scores mapped concepts with AKT (needs torch) | smoothed accuracy |
 | `TUTOR_MEMORY` | Reply-writer memory: `off`, `facts`, `full` | `full` |
 | `OUTPUT_LEAK_GUARD` | Extra result-leak check on grounded replies; the answer-key check always runs | `off` |
-| `GUARDRAILS`, `GUARDRAILS_RELAXED` | Set in `render.yaml` (`off`, `1`) but not read by any code at this commit | n/a |
 | `VITE_API_TARGET`, `VITE_API_TIMEOUT_MS`, `VITE_STREAM_TIMEOUT_MS` | Frontend dev proxy and timeouts (`frontend/.env`) | `http://127.0.0.1:8000`, 90,000, 120,000 |
 
 ## 6. How one tutor turn works (v2)
@@ -156,7 +155,7 @@ Copy `backend/.env.example`. Keep `.env` out of git; CI fails if one is committe
 5. **Respond** (`responder.py`): the fine-tuned Qwen writes the reply from the passage and the move's brief; code puts the verdict first and ends with the keyed question; fixed text or a textbook sentence is used if the model is down.
 6. **Save**: state, both turns, the learner's place and each AKT prediction (`answer_predictions`). Each step is emitted to the trace shown under "How this reply was made".
 
-Why classification uses Gemini: the TF-IDF router (78.8% intent, 93.3% scope on an AI-written test set) gave low-confidence labels on real chat, and the fine-tuned Socratic Qwen often returned a sentence instead of a single label, so most classifier calls fell back. Classification therefore uses Gemini 3.5 Flash-Lite (examples in the AI logs under `ai-log/sandeep/milestone-5/`). `render.yaml` sets it for `MESSAGE_CLASSIFIER_PROVIDER` and `MISCONCEPTION_PROVIDER`; the v2 classifier reads `V2_PLANNER_PROVIDER`, which `render.yaml` does not set, so set `V2_PLANNER_PROVIDER=gemini:gemini-3.5-flash-lite` on Render to use the same model there.
+Why classification uses Gemini: the TF-IDF router (78.8% intent, 93.3% scope on an AI-written test set) gave low-confidence labels on real chat, and the fine-tuned Socratic Qwen often returned a sentence instead of a single label, so most classifier calls fell back. Classification therefore uses Gemini 3.5 Flash-Lite. `render.yaml` sets it for `MESSAGE_CLASSIFIER_PROVIDER`, `MISCONCEPTION_PROVIDER` and `V2_PLANNER_PROVIDER` (the v2 classifier).
 
 ## 7. API reference
 

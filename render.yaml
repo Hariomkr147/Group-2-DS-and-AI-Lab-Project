@@ -1,10 +1,10 @@
 services:
   - type: web
     name: socratic-ai-tutor
-    env: python
+    runtime: python
     region: oregon
     plan: free
-    buildCommand: cd frontend && npm ci && npm run build && cd ../backend && pip install -r requirements.txt
+    buildCommand: cd frontend && npm ci && npm run build && cd ../backend && pip install -r requirements-render.txt
     startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: APP_ENV
@@ -33,6 +33,8 @@ services:
         value: gemini:gemini-3.5-flash-lite
       - key: MISCONCEPTION_PROVIDER
         value: gemini:gemini-3.5-flash-lite
+      - key: V2_PLANNER_PROVIDER
+        value: gemini:gemini-3.5-flash-lite
       - key: NCERT_ENABLED
         value: "1"
       - key: NCERT_EMBEDDING_URL
@@ -49,7 +51,5 @@ services:
         value: "180"
       - key: KT_MODEL
         value: akt
-      - key: GUARDRAILS
+      - key: OUTPUT_LEAK_GUARD
         value: "off"
-      - key: GUARDRAILS_RELAXED
-        value: "1"
