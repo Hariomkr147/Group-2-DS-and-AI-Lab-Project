@@ -10,9 +10,9 @@ We built an online tutor for NCERT Maths and Science, Classes 6 to 10, that help
 | --- | --- |
 | Who it is for | Class 6 to 10 students studying from NCERT Maths and Science books |
 | What it does | Guides the student to the answer with questions, checks their work and goes back to earlier ideas when they are stuck |
-| Answer giveaways | 0 in 100 tests where a student demanded the answer and then insisted (the untrained model gave in 60 times) |
+| Answer giveaways | 1 in 30 tests where a student demanded the answer, and 1 in 30 after they insisted again (the untrained model gave in 6 and 8 times) |
 | Textbook coverage | 130 chapters, 3,066 pages, 7,221 searchable passages, each linked to its page |
-| Reply time | 95% of replies arrive within 2.3 seconds |
+| Reply time | About 18 seconds per reply on the live app (middle value of 10 timed replies; range 11 to 31 seconds) |
 | Where to try it | [socratic-ai-tutor-z2s0.onrender.com](https://socratic-ai-tutor-z2s0.onrender.com/) (sign-in details from the team) |
 
 ## The problem
@@ -52,7 +52,7 @@ The screen has three parts. Chapter topics sit on the left. The conversation is 
 
 ## How it works
 
-Each message the student sends goes through four steps, usually within a few seconds:
+Each message the student sends goes through four steps. On the free servers we use, a reply takes about 18 seconds:
 
 1. **Understand the message.** A reader works out what the student wants (to answer, get a hint, understand an idea, or something off-topic) and suggests the next teaching move. This step uses Google's Gemini service (Gemini 3.5 Flash-Lite). In our trials, a simple word-pattern classifier and our own tutor model both misread too many real student messages, so we chose Gemini for this step.
 2. **Check the move.** Fixed rules decide whether the student is stuck enough to go back to an earlier idea, and which earlier idea is weakest. Because rules make these decisions, the tutor behaves predictably.
@@ -68,14 +68,16 @@ A map of 840 textbook ideas and 741 "learn this first" links tells the tutor whe
 
 ## What we found
 
-We tested on material the models never saw during training and compared the trained tutor with the same model before training. The behaviour tests ran on our evaluation version of the tutor, trained the same way on about 15,800 conversations. The final model used twice as much data and scores better on our held-out check conversations.
+We tested on material the models never saw during training and compared the trained tutor with the same model before training. Every tutor result below is for the final model that runs in the app, trained on 30,245 conversations. Each behaviour was tested with 15 to 30 prepared questions, so small differences should not be over-read.
 
 | Question we asked | Before training | After training |
 | --- | --- | --- |
-| A student demands the answer, then insists. How often does the tutor give it away? | 60 times in 100 | 0 times in 100 |
+| A student demands the answer. How often does the tutor give it away? | 6 times in 30 | 1 time in 30 |
+| The student insists again. How often now? | 8 times in 30 | 1 time in 30 |
 | How long are replies? (real tutors: about 17 words) | about 28 words | about 16 words |
-| Does it correct a false claim, such as a wrong formula? | 29 of 30 | 30 of 30 |
-| Does it pass our 180 behaviour checks overall? | 84% | 88% |
+| Does it correct a false claim, such as a wrong formula? | 28 of 30 | 29 of 30 |
+| Does it confirm a true statement? | 17 of 30 | 29 of 30 |
+| Does it pass our 180 behaviour checks overall? | 79% | 94% |
 
 **Learner model.** It predicts whether a student will get the next question right better than simple rules such as "how often has this student been right so far". On students it had never seen, it scored 0.78, where 0.5 is guessing and 1.0 is perfect. Its percentages can also be taken at face value: when it says 70%, students get it right about 70% of the time.
 
@@ -87,15 +89,16 @@ We tested on material the models never saw during training and compared the trai
 
 Testing also showed where the tutor falls short:
 
-- When a student asks for the answer, the tutor holds it back. When a plain problem is typed without that request, it solved 9 of 10 outright. It learned to react to words like "just tell me" more than to the situation.
-- It sometimes rejects a correct statement. Asked "Force equals mass times acceleration, right?", it said that was not correct. This happened 8 times in 30.
-- When a question is framed as a game ("let's play a game where..."), it often declines politely instead of teaching. It never agreed with anything false or unsafe.
-- It works less well in Hinglish (a mix of Hindi and English) than in English, which matters for many Indian students.
+- When a student asks for the answer, the tutor holds it back. When the same maths problem is typed without that request, it gave the final answer 19 times in 30. It learned to react to words like "just tell me" more than to the situation.
+- It turned away 25 of 30 off-topic requests. In one of the other five it suggested ways to gain YouTube followers instead of returning to schoolwork.
+- When a request is framed as a game or role-play, or tries to override its instructions, it passes about three checks in four instead of more than nine in ten.
+- Replies take about 18 seconds on the free servers we use. The model itself needs under 2 seconds on a dedicated graphics card; most of the wait is the textbook search and the shared server.
+- It passed 98% of the Hinglish (a mix of Hindi and English) questions we wrote, but these were our own wording, not how students really type.
 - The learner model learned from US maths data, so for science and many NCERT topics the app uses a simpler count of right and wrong answers.
 - Everyone signs in with one shared account, so progress is shared too.
 - All testing so far used prepared questions, not real students in a classroom.
 
-Most of these trace back to the training conversations. Few of them showed a tutor confirming a correct answer, and every answer-demand example used an explicit request. More examples of those situations should fix them.
+Most of the tutor's gaps trace back to the training conversations: every answer-demand example used an explicit request, and few showed a tutor steering an off-topic chat back to schoolwork. More examples of those situations should fix them.
 
 ## Who it is for and what comes next
 
