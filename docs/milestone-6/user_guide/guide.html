@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>NCERT Socratic Tutor · User guide</title>
+<style>
+@font-face{font-family:"Bricolage Grotesque";font-weight:200 800;src:url("fonts/bricolage-grotesque-latin.woff2") format("woff2")}
+@font-face{font-family:"Figtree";font-weight:300 900;src:url("fonts/figtree-latin.woff2") format("woff2")}
+@page{size:A4;margin:16mm 16mm 18mm}
+:root{--ink:#0f2420;--quiet:#4b5f5a;--line:#dce6e3;--paper:#f4f8f7;--wash:#e3f4f0;--teal:#0b7a6d;--deep:#0e3b36;--mark:#ffb703;--markwash:#fff0c2;--markink:#6b4800}
+*{box-sizing:border-box}
+body{font-family:Figtree,sans-serif;color:var(--ink);font-size:10.5pt;line-height:1.5;margin:0}
+h1,h2,h3{font-family:"Bricolage Grotesque",sans-serif;line-height:1.15;margin:0}
+h2{font-size:19pt;margin:0 0 6px;display:flex;align-items:baseline;gap:10px;break-after:avoid}
+h2 .n{color:var(--teal);font-size:22pt}
+h3{font-size:12.5pt;margin:12px 0 4px}
+section{margin:0 0 18px}
+p{margin:0 0 7px}
+.lead{color:var(--quiet);margin-bottom:10px}
+ol.steps{list-style:none;padding:0;margin:6px 0 8px;counter-reset:s}
+ol.steps li{counter-increment:s;position:relative;padding-left:30px;margin:5px 0}
+ol.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:21px;height:21px;border-radius:50%;background:var(--wash);color:var(--teal);font-weight:700;font-size:9.5pt;display:flex;align-items:center;justify-content:center}
+ul{margin:4px 0 8px;padding-left:18px}
+b,strong{font-weight:700}
+.ui{font-weight:700}
+.note{display:grid;grid-template-columns:86px 1fr;gap:12px;background:var(--markwash);border-radius:10px;padding:10px 14px;margin:10px 0;break-inside:avoid}
+.note .k{font-size:8.5pt;font-weight:800;letter-spacing:.08em;color:var(--markink);padding-top:2px}
+.note.tip{background:var(--wash)}.note.tip .k{color:var(--teal)}
+figure{margin:10px 0 12px;break-inside:avoid}
+figure img{display:block;max-width:100%;border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 18px -10px rgba(15,36,32,.35)}
+figcaption{font-size:9pt;color:var(--quiet);margin-top:5px}
+.shot{position:relative}
+.badge{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;background:var(--mark);color:var(--ink);border:2px solid #fff;font-weight:800;font-size:10pt;display:flex;align-items:center;justify-content:center}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;font-size:9.5pt;margin-top:6px}
+.legend span b{display:inline-flex;width:18px;height:18px;border-radius:50%;background:var(--mark);align-items:center;justify-content:center;font-size:8.5pt;margin-right:6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.two.wide{grid-template-columns:1.35fr 1fr}
+table{border-collapse:collapse;width:100%;font-size:9.5pt;margin:6px 0 10px;break-inside:avoid}
+th{text-align:left;font-size:8pt;letter-spacing:.06em;color:var(--quiet);font-weight:800;border-bottom:1.5px solid var(--ink);padding:5px 8px 5px 0}
+td{border-bottom:1px solid var(--line);padding:6px 8px 6px 0;vertical-align:top}
+td code,kbd{font-family:Figtree,sans-serif;background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:9pt}
+.cover{height:257mm;display:flex;flex-direction:column;break-after:page}
+.cover .top{background:var(--deep);color:#fff;border-radius:16px;padding:28px 30px 26px}
+.cover .kicker{color:var(--mark);font-size:9pt;font-weight:800;letter-spacing:.14em}
+.cover h1{font-size:40pt;margin:12px 0 10px}
+.cover .top p{color:#cfe9e3;font-size:12.5pt;max-width:135mm}
+.cover img{margin:18px 0 12px;border-radius:12px;border:1px solid var(--line)}
+.meta{display:grid;grid-template-columns:30mm 1fr;gap:4px 10px;font-size:9.5pt}
+.meta .k{color:var(--quiet);font-weight:700}
+.toc{display:grid;grid-template-columns:1fr 1fr;gap:3px 26px;margin:8px 0 16px;font-size:10pt}
+.toc div{display:flex;gap:10px;border-bottom:1px dotted var(--line);padding:3px 0}.toc b{color:var(--teal);width:18px}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 14px}
+.quick div{background:var(--paper);border-radius:12px;padding:12px 14px}
+.quick b.n{display:block;font-family:"Bricolage Grotesque";font-size:20pt;color:var(--teal);line-height:1}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.three div{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:9.5pt}
+.three b{display:block;font-size:10.5pt;margin-bottom:2px}
+.pb{break-before:page}
+</style></head>
+<body>
+
+<div class="cover">
+  <div class="top">
+    <div class="kicker">NCERT SOCRATIC TUTOR · USER GUIDE</div>
+    <h1>Learn by working it out yourself.</h1>
+    <p>A simple guide for Class 6 to 10 students using NCERT Maths and Science. The tutor asks you questions, gives hints and shows the textbook page. You find the answer.</p>
+  </div>
+  <img src="img/app_full.png" alt="The tutor workspace">
+  <div class="meta">
+    <span class="k">App</span><span>socratic-ai-tutor-z2s0.onrender.com</span>
+    <span class="k">Version</span><span>Final submission (Milestone 6), updated 18 December 2026</span>
+    <span class="k">Prepared by</span><span>Group 2, Data Science and AI Lab, IIT Madras BS: Sandeep Nalla, Hariom Kumar, Hariom Pandey, Mrityunjay Chakraborty</span>
+  </div>
+</div>
+
+<section>
+  <h2>What's inside</h2>
+  <div class="toc">
+    <div><b>1</b>Before you start</div><div><b>7</b>Track your progress</div>
+    <div><b>2</b>Sign in</div><div><b>8</b>Search and maths tools</div>
+    <div><b>3</b>Open a lesson</div><div><b>9</b>Chats, themes and phones</div>
+    <div><b>4</b>Learn a topic</div><div><b>10</b>If something goes wrong</div>
+    <div><b>5</b>Ask and answer</div><div><b>11</b>Good to know</div>
+    <div><b>6</b>When you're stuck</div><div></div>
+  </div>
+  <h2>Quick start</h2>
+  <p class="lead">New here? These four steps are all you need.</p>
+  <div class="quick">
+    <div><b class="n">1</b><b>Sign in</b><br>Use the username and password from the project team.</div>
+    <div><b class="n">2</b><b>Pick a chapter</b><br>Choose your class, subject and chapter. Select <span class="ui">Open lesson</span>.</div>
+    <div><b class="n">3</b><b>Tap a topic</b><br>Pick a topic on the left. The tutor starts teaching it.</div>
+    <div><b class="n">4</b><b>Answer the tutor</b><br>Type your answer and press <kbd>Enter</kbd>. Stuck? Select <span class="ui">Ask for a hint</span>.</div>
+  </div>
+  <div class="three">
+    <div><b>It asks, not tells</b>You get guiding questions, not the final answer.</div>
+    <div><b>It shows the page</b>Every idea links to its NCERT textbook page.</div>
+    <div><b>It goes back a step</b>Missing a basic idea? It teaches that first.</div>
+  </div>
+  <div class="note"><span class="k">ABOUT</span><span>Every screenshot comes from the live app on 18 December 2026, in a real Class 10 Maths session. The AI writes each reply, so yours will be worded differently.</span></div>
+</section>
+
+<section class="pb">
+  <h2><span class="n">1</span>Before you start</h2>
+  <p class="lead">Have these four things ready.</p>
+  <div class="two">
+    <ul><li>A computer, tablet or phone with a new browser: Chrome, Edge, Firefox or Safari.</li><li>A username and password from the project team. For now, everyone shares one project account.</li></ul>
+    <ul><li>The app's address: socratic-ai-tutor-z2s0.onrender.com</li><li>Your NCERT textbook, so you can open the pages the tutor points to.</li></ul>
+  </div>
+  <div class="note"><span class="k">BE PATIENT</span><span>The app runs on free hosting. If nobody used it for a while, the first page may take up to a minute to load while the server wakes up. After that, a reply usually takes 10 to 30 seconds: about 18 seconds in our test on 18 December 2026. The tutor shows each step it is working on while you wait.</span></div>
+</section>
+
+<section>
+  <h2><span class="n">2</span>Sign in</h2>
+  <ol class="steps"><li>Open the app's address in your browser.</li><li>Type the <span class="ui">Username</span> and <span class="ui">Password</span> from the project team.</li><li>Select <span class="ui">Sign in</span>.</li></ol>
+  <figure><img src="img/app_login.png" style="width:78%"><figcaption>The sign-in page.</figcaption></figure>
+  <div class="note tip"><span class="k">GOOD TO KNOW</span><span>You stay signed in on that browser tab, even if you reload. This lasts until you select <span class="ui">Sign out</span> (top right) or 8 hours pass.</span></div>
+</section>
+
+<section class="pb">
+  <h2><span class="n">3</span>Open a lesson</h2>
+  <p class="lead">The bar at the top decides what the tutor teaches.</p>
+  <ol class="steps"><li>Choose your <span class="ui">Class</span> (6 to 10).</li><li>Choose the <span class="ui">Subject</span>: Maths or Science.</li><li>Choose a <span class="ui">Chapter</span>. Or keep <span class="ui">All chapters</span> to ask about anything in that class and subject.</li><li>Select <span class="ui">Open lesson</span>.</li></ol>
+  <figure>
+    <div class="shot"><img src="img/app_full.png">
+      <span class="badge" style="left:2.8%;top:27.3%">1</span><span class="badge" style="left:92.3%;top:27.3%">2</span>
+      <span class="badge" style="left:1.8%;top:35.7%">3</span><span class="badge" style="left:23.4%;top:36.5%">4</span><span class="badge" style="left:79%;top:35.7%">5</span></div>
+    <figcaption>Class 10 Maths, Chapter 5 (Arithmetic Progressions), during a lesson.</figcaption>
+  </figure>
+  <div class="legend"><span><b>1</b>Lesson bar: class, subject and chapter</span><span><b>2</b>Open lesson button</span><span><b>3</b>Chapter topics: the topics in your chapter</span><span><b>4</b>Tutor: your chat with the tutor</span><span><b>5</b>Progress and tools (sections 7 and 8)</span></div>
+</section>
+
+<section class="pb">
+  <h2><span class="n">4</span>Learn a topic</h2>
+  <p>Select a topic under <span class="ui">Chapter topics</span>, for example <span class="ui">nth Term of an AP</span>, or just type your question. The tutor starts teaching it. Every reply has three parts:</p>
+  <ol class="steps"><li>A label that says what the tutor is doing, like <span class="ui">Explanation</span>, <span class="ui">Hint</span> or <span class="ui">Question</span>.</li><li>The reply. Usually one or two teaching sentences and one question for you. A yellow note may name the likely mistake.</li><li>The source, like <span class="ui">NCERT Class 10 Maths, Chapter 5 · 5.3 nth Term of an AP · Page 8</span>. Select it to open that page of the official NCERT PDF.</li></ol>
+  <figure><img src="img/reply.png" style="width:88%"><figcaption>A hint after a wrong answer, with the likely mistake and the textbook source.</figcaption></figure>
+  <h3>Curious how a reply was made?</h3>
+  <p>Open <span class="ui">How this reply was made</span> under any reply. It lists the steps behind it: how your message was read, which textbook passage was used, which model wrote the words, and whether a backup was used.</p>
+  <figure><img src="img/trace.png" style="width:72%"><figcaption>The steps behind a real reply. The student asked for the answer; the tutor's classifier chose to teach instead, and our own model wrote the reply from the textbook.</figcaption></figure>
+</section>
+
+<section class="pb">
+  <h2><span class="n">5</span>Ask and answer</h2>
+  <ul><li>Type in the box called <span class="ui">Your question or answer</span>.</li><li>Press <kbd>Enter</kbd> or select <span class="ui">Ask</span> to send.</li><li>Press <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line.</li><li>A message can be up to 2,000 characters.</li></ul>
+  <figure><img src="img/working.png" style="width:85%"><figcaption>Showing your working, one step per line.</figcaption></figure>
+  <h3>What can I type?</h3>
+  <table><tr><th>YOU WANT TO…</th><th>TRY TYPING</th><th>THE TUTOR WILL…</th></tr>
+  <tr><td>Understand an idea</td><td>What is an arithmetic progression?</td><td>Explain it from the textbook, then ask you a check question</td></tr>
+  <tr><td>Get help with a problem</td><td>How do I find the 10th term of 2, 7, 12, …?</td><td>Ask a guiding question instead of solving it</td></tr>
+  <tr><td>Answer its question</td><td>d = 5</td><td>Check your answer and tell you if it's right</td></tr>
+  <tr><td>Show your working</td><td>a10 = a + 9d<br>= 2 + 9 × 5 = 47</td><td>Find the first step that went wrong</td></tr>
+  <tr><td>See an example</td><td>Can you give me an example?</td><td>Give one everyday example</td></tr>
+  <tr><td>Change topic</td><td>Let's move on to the sum of n terms</td><td>Open that topic, or offer a few to pick from</td></tr>
+  <tr><td>Go back</td><td>I don't know the basics, what should I know first?</td><td>Step back to an earlier topic</td></tr></table>
+  <div class="note tip"><span class="k">TIP</span><span>Write one step per line. Then the tutor can point to the exact line with the mistake.</span></div>
+  <div class="note"><span class="k">REMEMBER</span><span>The tutor is built not to give you the final answer, even if you ask. It guides you to the next step instead. Every answer you send in a lesson updates your mastery (section 7).</span></div>
+</section>
+
+<section class="pb">
+  <h2><span class="n">6</span>When you're stuck</h2>
+  <p>Select <span class="ui">Ask for a hint</span> under the message box. Or just say it: “I don't get this”, “I'm stuck”. The tutor gives you a smaller step or a clue. In the session below, a student asked for the answer and got a smaller question instead.</p>
+  <figure><img src="img/app_chat.png" style="width:66%"><figcaption>A wrong answer gets a hint; a request for the answer gets a guiding question.</figcaption></figure>
+  <h3>The tutor can step back for you</h3>
+  <p>Asked for help twice in a row? Two wrong answers in a row? The tutor may decide an earlier idea is the real gap.</p>
+  <ol class="steps"><li>It tells you it is stepping back.</li><li>It teaches the earlier topic, for example electric circuits before electric power.</li><li>It asks you a question on it.</li><li>Once you get it right, it brings you back to where you started.</li></ol>
+  <p>It can step back more than one level and still bring you back. It never sends you back to a topic you've already mastered.</p>
+  <div class="note tip"><span class="k">TIP</span><span>You can steer too. Try “let's go back to the main question” or “I get it, next”.</span></div>
+</section>
+
+<section class="pb">
+  <h2><span class="n">7</span>Track your progress</h2>
+  <p class="lead">The right-hand column has three panels. Select a panel's title to open or close it.</p>
+  <div class="two wide">
+    <div>
+      <h3>Mastery by subject</h3><p>How ready you are in each subject. It appears once the tutor has checked at least one answer. Hover over a chapter's percentage to see whether it comes from the trained learner model or from your share of right answers.</p>
+      <h3>Where you left off</h3><p>The last topic you opened, with its class, chapter and time. Select <span class="ui">Continue where I left off</span> to reopen it in a new chat.</p>
+      <h3>What to study</h3><p><span class="ui">Ready to learn next</span>: topics whose earlier ideas you've mastered.<br><span class="ui">Worth reviewing</span>: topics where your readiness is low, with a percentage.</p><p>Select a topic to open it. The line at the bottom counts topics as mastered, learning or to review.</p>
+      <div class="note"><span class="k">REMEMBER</span><span>These numbers are a guide, not a grade. They become useful after a handful of answers on a topic. Everyone on the shared project account shares the same totals.</span></div>
+    </div>
+    <figure style="text-align:center"><img src="img/app_panel.png" style="height:175mm;width:auto;margin:auto"><figcaption>The progress panels.</figcaption></figure>
+  </div>
+</section>
+
+<section class="pb">
+  <h2><span class="n">8</span>Search and maths tools</h2>
+  <div class="two">
+    <div><h3>Search the textbook</h3><ol class="steps"><li>Open <span class="ui">Search course sources</span> on the right.</li><li>Type a word, like <i>common difference</i>, in <span class="ui">Topic or keyword</span>.</li><li>Select <span class="ui">Search</span>. Open a result to read the passage, with its chapter and page.</li></ol>
+      <figure><img src="img/search.png" style="width:78%"><figcaption>Real results for “common difference”.</figcaption></figure></div>
+    <div><h3>Maths tools</h3><p>Draw simple pictures while you work.</p><ol class="steps"><li>Open <span class="ui">Maths tools</span>.</li><li>Pick a <span class="ui">Visual</span>: fraction bar, percentage grid, number line or linear graph.</li><li>Move the <span class="ui">Value</span> slider from 0 to 10.</li></ol>
+      <figure><img src="img/tools.png" style="width:78%"><figcaption>At 3, the fraction bar fills 3 of 10 parts.</figcaption></figure></div>
+  </div>
+</section>
+
+<section class="pb">
+  <h2><span class="n">9</span>Chats, themes and phones</h2>
+  <div class="two">
+    <div><h3>New and previous chats</h3><p><span class="ui">New chat</span> starts fresh in the same lesson. <span class="ui">Previous chats</span> lists your saved chats with course, class, chapter and date. Select one to carry on where it stopped. Press <kbd>Esc</kbd> or select <span class="ui">Close</span> to shut the list.</p><p>Chats are saved on the server, so they survive a reload. Everyone on the shared sign-in can see them.</p></div>
+    <figure><img src="img/history.png" style="width:80%"><figcaption>The Previous chats list.</figcaption></figure>
+  </div>
+  <h3>Light and dark theme</h3>
+  <p>Use the theme menu at the top right. <span class="ui">System theme</span> follows your device. Or pick <span class="ui">Light theme</span> or <span class="ui">Dark theme</span>. Your browser remembers the choice.</p>
+  <figure><img src="img/dark.png" style="width:88%"><figcaption>The dark theme.</figcaption></figure>
+</section>
+
+<section class="pb">
+  <div class="two wide">
+    <div><h3 style="margin-top:0">On a phone or tablet</h3><p>On a small screen, everything stacks in one column:</p><ol class="steps"><li>The lesson bar</li><li>Chapter topics</li><li>The tutor chat</li><li>Your progress panels and tools</li></ol><p>Tap a section title to open or close it and save space. The layout works from 375 to 1,440 pixels wide without sideways scrolling.</p></div>
+    <figure><img src="img/phone.png" style="width:62%;margin:auto"><figcaption>The app on a phone.</figcaption></figure>
+  </div>
+</section>
+
+<section class="pb">
+  <h2><span class="n">10</span>If something goes wrong</h2>
+  <table><tr><th>YOU SEE</th><th>WHY</th><th>WHAT TO DO</th></tr>
+  <tr><td>The page or first reply is very slow</td><td>The free server or AI model is waking up</td><td>Wait a minute, then reload</td></tr>
+  <tr><td>Each reply takes 10 to 30 seconds</td><td>Normal on our free hosting: the tutor searches the textbook and our model writes the reply</td><td>Wait; the steps on screen show it is working</td></tr>
+  <tr><td>“Couldn't check your sign-in”</td><td>The server couldn't be reached</td><td>Select <span class="ui">Try again</span> or <span class="ui">Use a different sign-in</span></td></tr>
+  <tr><td>Sign-in refused</td><td>Wrong username or password, or too many tries (10 a minute)</td><td>Check the details with the project team. Wait a minute, then retry</td></tr>
+  <tr><td>Signed out suddenly</td><td>Your sign-in expired (after 8 hours)</td><td>Sign in again. Your chats are saved</td></tr>
+  <tr><td>“No approved chapters were found…”</td><td>No checked chapters for that choice yet</td><td>Pick another class or subject</td></tr>
+  <tr><td>“Chapter list unavailable”</td><td>A short server problem</td><td>Select <span class="ui">Retry chapters</span></td></tr>
+  <tr><td>A <span class="ui">Retry message</span> button appears</td><td>The reply didn't arrive</td><td>Select it to resend. Your answer won't count twice. <span class="ui">Edit message</span> lets you change it first</td></tr>
+  <tr><td>Messages refused for a moment</td><td>More than 30 messages in one minute</td><td>Wait a minute</td></tr>
+  <tr><td>“Progress is temporarily unavailable”</td><td>The progress service didn't answer</td><td>Select <span class="ui">Retry progress</span>. Your chat is fine</td></tr>
+  <tr><td>A reply is just a textbook sentence and a question</td><td>The AI model was busy, so the app used the textbook as a backup</td><td>Send your message again in a minute</td></tr>
+  <tr><td>The tutor repeats a question you already answered</td><td>It occasionally loses track of a step</td><td>Type your answer again, or say “I already said n = 16”</td></tr>
+  <tr><td>A reply seems wrong</td><td>The tutor is an AI and can make mistakes</td><td>Check the linked textbook page, or ask your teacher</td></tr></table>
+</section>
+
+<section class="pb">
+  <h2><span class="n">11</span>Good to know</h2>
+  <p><b>It can make mistakes.</b> The tutor is an AI assistant. Check important answers in the linked textbook page or with your teacher. The info icon next to <span class="ui">Your question or answer</span> says the same.</p>
+  <p><b>What it covers.</b> NCERT Maths and Science, Classes 6 to 10, in English. It politely says no to most questions outside school subjects.</p>
+  <p><b>No final answers.</b> Use it to practise thinking, not to finish homework. In our tests it held back the answer in 29 of 30 cases where a student kept asking for it.</p>
+  <p><b>Keep it private.</b> Everyone on the shared account sees the same chats and progress. Don't type your full name, phone number or address.</p>
+  <p><b>What powers it.</b> Replies come from the team's own tutor model, final-socratic-llm. Your mastery comes from the team's learner model, kt-model-m5, for maths chapters linked to a trained skill, and from your share of right answers elsewhere. Google's Gemini reads each message to choose the next teaching step.</p>
+</section>
+</body></html>
