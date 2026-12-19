@@ -68,11 +68,14 @@ def respond(st: State, move: Move, text: str, history=()) -> TutorReply:
 
 
 def _unsourced(move: Move, text: str, history: list[dict]) -> tuple[str, str | None]:
-    """A reply with no textbook passage (policy._unsourced). Guarded like a lead-in: no result of the learner's
-    problem, no filler opener and at least one statement; otherwise the move's fixed fallback is sent."""
+    """A reply with no textbook passage (policy._unsourced, or policy._open_chat for a message with nothing to
+    study). Guarded like a lead-in: no result of the learner's problem, no filler opener and at least one
+    statement; otherwise the move's fixed fallback is sent."""
     trace.emit("generation", f"Writing the reply ({socratic.GROUNDED_MODEL})",
-               "an explanation without a textbook passage: no section matched")
-    reply, why = socratic.converse(text, f"Topic: none open\nTutor plan: {move.brief}", _GOALS["unsourced_passage"],
+               "a reply to your message, with no topic open" if move.goal == "open_chat"
+               else "an explanation without a textbook passage: no section matched")
+    reply, why = socratic.converse(text, f"Topic: none open\nTutor plan: {move.brief}",
+                                   move.evidence or _GOALS["unsourced_passage"],
                                    _SYSTEM.format(goal=_GOALS[move.goal]), history)
     if reply and reply.strip() and not guardrails.leak_guard_enabled():     # OUTPUT_LEAK_GUARD off: sent as written
         trace.emit("generation", "Reply ready", "written by our fine-tuned Qwen, without a textbook passage")

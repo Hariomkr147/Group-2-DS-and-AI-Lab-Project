@@ -22,23 +22,61 @@ const STAGE_KIND = {
   generation: ['model', 'Model'], reply: ['model', 'Reply'],
 };
 
+export function formatMs(ms) {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
 function Steps({ steps, live }) {
   return (
     <ol className={`trace-steps${live ? ' live' : ''}`}>
       {steps.map((step, index) => {
         const [kind, layer] = STAGE_KIND[step.stage] ?? ['start', 'Step'];
         const current = live && index === steps.length - 1;
+        // Time since the previous step; steps saved before timings existed have no `ms`.
+        const gap = index > 0 && step.ms != null && steps[index - 1].ms != null ? step.ms - steps[index - 1].ms : null;
         return (
           <li key={index} className={`trace-step ${kind}${current ? ' current' : ''}`} aria-current={current ? 'step' : undefined}>
             <span className="trace-marker" aria-hidden="true" />
             <span className="trace-layer">{layer}</span>
             <span className="trace-title">{step.title}</span>
+            {step.ms != null && <span className="trace-time" title={`at ${formatMs(step.ms)} into the turn`}>
+              {gap == null ? formatMs(step.ms) : `+${formatMs(gap)}`}</span>}
             {step.detail && <span className="trace-detail">{step.detail}</span>}
           </li>
         );
       })}
     </ol>
   );
+}
+
+// Where the turn's time went: total, time waiting on models and other services, and each call.
+function Latency({ latency }) {
+  const own = Math.max(0, latency.total_ms - latency.external_ms);
+  return (
+    <div className="latency">
+      <p><strong>Response time {formatMs(latency.total_ms)}</strong>
+        {' · '}models and services {formatMs(latency.external_ms)} · tutor logic {formatMs(own)}</p>
+      {latency.calls.length > 0 && <ul className="latency-calls">
+        {latency.calls.map((call, index) => (
+          <li key={index} className={typeof call.status === 'number' && call.status < 400 ? '' : 'failed'}>
+            <span>{call.service}</span><span>{formatMs(call.ms)}</span>
+            {!(typeof call.status === 'number' && call.status < 400) && <span>{String(call.status)}</span>}
+          </li>
+        ))}
+      </ul>}
+    </div>
+  );
+}
+
+// Seconds since the message was sent, ticking while the tutor works.
+function Elapsed() {
+  const [start] = useState(() => performance.now());
+  const [now, setNow] = useState(start);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(performance.now()), 100);
+    return () => clearInterval(timer);
+  }, []);
+  return <span className="elapsed" aria-hidden="true">{((now - start) / 1000).toFixed(1)} s</span>;
 }
 
 export default function Chat({ session, pending, sending, steps = [], startupError, messageError, isTextbook, onSend, onRetryStart, onRetry, onEdit }) {
@@ -80,15 +118,17 @@ export default function Chat({ session, pending, sending, steps = [], startupErr
             {turn.detail?.wrong_step && <p className="feedback">Check step {turn.detail.wrong_step} of your working.</p>}
             {turn.detail?.misconception && <p className="feedback">Possible sticking point · {turn.detail.misconception.replaceAll('_', ' ')}</p>}
             {turn.detail?.resource && <div className="citation"><Icon name="book" /><SourceLink resource={turn.detail.resource} /></div>}
-            {turn.steps?.length > 0 && <details className="trace">
-              <summary>How this reply was made · {turn.steps.length} steps</summary>
-              <Steps steps={turn.steps} />
+            {(turn.steps?.length > 0 || turn.detail?.latency) && <details className="trace">
+              <summary>How this reply was made{turn.steps?.length > 0 && ` · ${turn.steps.length} steps`}
+                {turn.detail?.latency && ` · ${formatMs(turn.detail.latency.total_ms)}`}</summary>
+              {turn.detail?.latency && <Latency latency={turn.detail.latency} />}
+              {turn.steps?.length > 0 && <Steps steps={turn.steps} />}
             </details>}
           </article>
         ))}
         {pending && <article className="turn learner fresh"><div className="turn-label">You <span>{sending ? 'Responding…' : 'Awaiting confirmation'}</span></div><div className="turn-content">{pending.text}</div></article>}
         {pending && sending && <article className="turn tutor working fresh" aria-live="polite" aria-busy="true">
-          <div className="turn-label">Tutor <span>Working behind the scenes…</span></div>
+          <div className="turn-label">Tutor <span>Working behind the scenes…</span><Elapsed /></div>
           {steps.length ? <Steps steps={steps} live /> : <p className="trace-waiting">Sending your message…</p>}
         </article>}
       </div>

@@ -28,6 +28,8 @@ def test_mastery_per_subject_and_chapter(ncert_client):
     ch8 = maths["chapters"][1]
     assert (ch8["mastery"], ch8["mastered"], ch8["source"], ch8["answers"]) == (0.8, True, "accuracy", 3)
     assert ch8["title"] and ch8["mastery_threshold"] == 0.7
+    assert ch8["parts"] == [{"skill_index": None, "skill": None, "mastery": 0.8, "source": "accuracy",
+                             "answers": 3, "correct": 3}]          # no linked concepts: one accuracy part
     assert maths["mastery"] == 0.076 and maths["mastered"] is False   # (0.8 + 0.333) / 15 chapters
     assert (maths["answers"], maths["correct"]) == (4, 3)
     assert (maths["chapters_total"], maths["chapters_practised"], maths["chapters_mastered"]) == (15, 2, 1)

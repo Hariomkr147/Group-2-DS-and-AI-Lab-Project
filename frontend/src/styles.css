@@ -241,12 +241,19 @@ kbd { font: inherit; font-size: .8em; font-weight: 600; padding: .05rem .4rem; b
 .trace summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .trace-waiting { font-size: .9rem; color: var(--quiet); }
 .trace-steps { list-style: none; margin: .5rem 0 0; padding: 0 0 0 .2rem; display: grid; gap: .4rem; font-size: .88rem; }
-.trace-step { display: grid; grid-template-columns: .75rem minmax(5rem, 7.5rem) minmax(0, 1fr); column-gap: .55rem; align-items: baseline; color: var(--ink); }
+.trace-step { display: grid; grid-template-columns: .75rem minmax(5rem, 7.5rem) minmax(0, 1fr) auto; column-gap: .55rem; align-items: baseline; color: var(--ink); }
 .trace-steps.live .trace-step { animation: turn-in 320ms var(--ease-out) both; }
 .trace-marker { width: .55rem; height: .55rem; border-radius: 50%; background: var(--trace-color, var(--field)); transform: translateY(-.05rem); }
 .trace-layer { color: var(--quiet); font-size: .76rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
 .trace-title { font-weight: 600; min-width: 0; }
 .trace-detail { grid-column: 3; color: var(--quiet); overflow-wrap: anywhere; min-width: 0; }
+.trace-time { grid-column: 4; grid-row: 1; color: var(--quiet); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.latency { margin: .5rem 0 .2rem; color: var(--ink); }
+.latency p { margin: 0; }
+.latency-calls { list-style: none; margin: .35rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; font-size: .8rem; }
+.latency-calls li { display: inline-flex; gap: .4rem; padding: .15rem .5rem; border-radius: 999px; background: color-mix(in srgb, var(--trace-model) 12%, transparent); font-variant-numeric: tabular-nums; }
+.latency-calls li.failed { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.elapsed { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--quiet); }
 .trace-step.guard { --trace-color: var(--accent); }
 .trace-step.understand { --trace-color: var(--field); }
 .trace-step.learner { --trace-color: var(--trace-learner); }
@@ -256,6 +263,7 @@ kbd { font: inherit; font-size: .8em; font-weight: 600; padding: .05rem .4rem; b
   .trace-step { grid-template-columns: .75rem minmax(0, 1fr); }
   .trace-layer { grid-column: 2; }
   .trace-title, .trace-detail { grid-column: 2; }
+  .trace-time { grid-column: 2; grid-row: auto; }
 }
 
 .composer { border-top: 1px solid var(--line); padding: .9rem clamp(1rem, 2vw, 1.5rem) 1rem; background: var(--sheet); }
@@ -316,6 +324,15 @@ progress { width: 100%; accent-color: var(--accent); }
 .mastery-list summary > span:last-child { flex-shrink: 0; }
 .mastery-list .readiness li > span:first-child { overflow-wrap: anywhere; }
 .mastery-list .readiness li > span:last-child { flex-shrink: 0; }
+.mastery-how { position: relative; display: flex; align-items: center; gap: .2rem; margin-bottom: 0; }
+.mastery-how .tip { position: static; }                       /* the note spans the panel line, not the small icon */
+.mastery-how .tip-text { left: 0; right: 0; width: auto; }
+.mastery-list .readiness li.chapter-row { display: block; }
+.chapter-line { display: flex; justify-content: space-between; gap: .5rem; }
+.chapter-line > span:first-child { overflow-wrap: anywhere; }
+.chapter-line > span:last-child { flex-shrink: 0; }
+.skill-parts { list-style: none; margin: .15rem 0 .1rem; padding: 0 0 0 .9rem; border-left: 2px solid var(--line); font-size: .88rem; }
+.mastery-list .skill-parts li { padding-block: .1rem; }
 .mastered { color: var(--mark-ink); background: var(--mark-wash); padding: 0 .4rem; border-radius: 6px; font-weight: 700; }
 .mastery-meter { position: relative; height: .6rem; margin: .25rem 0 .5rem; border-radius: 999px; background: var(--wash); }
 .mastery-meter i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); transition: width 400ms var(--ease-out); }

@@ -1,6 +1,6 @@
 """v2 planner: reads the learner's message and proposes one move.
 
-One model call (V2_PLANNER_PROVIDER, default gemini; "gemini:<model id>" picks a Gemini model) returns a Plan
+One model call (V2_PLANNER_PROVIDER, default gemini:gemini-3.5-flash-lite; "gemini:<model id>" picks a Gemini model) returns a Plan
 as JSON. `check` then tests the plan against the state: the move must be allowed now, a chosen topic must be one
 we offered, a question must come with its answer key, and redirect is kept for abuse, answer requests and
 off-course messages. A maths expression, or a message the TF-IDF router confidently scopes as supported, is never
@@ -38,7 +38,7 @@ from .state import Move, State, Topic
 log = logging.getLogger(__name__)
 
 ENV = "V2_PLANNER_PROVIDER"
-DEFAULT_PROVIDER = "gemini"
+DEFAULT_PROVIDER = "gemini:gemini-3.5-flash-lite"
 OFF = ("", "templates", "none")
 SYSTEM = prompts.get("v2", "planner")
 MAX_TOKENS = 1024                      # room for the JSON after a thinking model's reasoning
@@ -189,8 +189,8 @@ def check(p: Plan, inp: PlanInput) -> Problem | None:
         chosen = inp.options[p.option - 1]
     if p.move == "teach" and chosen is not None and chosen.kind != "topic":
         return _reject("teach needs a topic option")
-    if p.move == "teach" and chosen is None and inp.state.topic is None and p.intent not in STUDY_INTENTS:
-        return _reject("teach with no topic open needs a topic option, or a study question")
+    # teach with no topic open and no option is not checked: policy teaches a study request without a passage,
+    # and lets Qwen answer anything else ("hi", "thanks") with the topic menu as its fallback.
     if p.move == "redirect" and p.intent not in REDIRECT_INTENTS:
         return _reject(f"redirect is only for {', '.join(REDIRECT_INTENTS)}")
     if p.move == "redirect" and p.intent == "off_course" and _in_course(inp):
@@ -215,6 +215,16 @@ def looks_like_maths(text: str) -> bool:
 def _in_course(inp: PlanInput) -> bool:
     """A maths expression, or a message the TF-IDF router confidently scopes as supported: never off course."""
     return inp.router_scope == "supported" or looks_like_maths(inp.message)
+
+
+_STUDY_CUES = ("explanation_request", "example_request", "hint_request")
+
+
+def study_request(p: Plan, inp: PlanInput) -> bool:
+    """The learner asks to learn something: a study intent, or, whatever intent the planner gave, a message in the
+    course or worded as a question or a request for help or an example. With no topic open, such a message is
+    taught without a passage; anything else gets a plain reply from Qwen."""
+    return p.intent in STUDY_INTENTS or _in_course(inp) or cue_intent(inp.message) in _STUDY_CUES
 
 
 # Cues for `rules` when there is no router intent (V2_TFIDF_ROUTER off), in the router's labels. Checked in order.
