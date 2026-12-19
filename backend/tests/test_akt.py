@@ -44,12 +44,23 @@ def test_off_by_default(monkeypatch):
 
 def test_map_gate(skill_map_db):
     mapping = akt.load_map(skill_map_db)
-    assert len(mapping) == 50                              # 43 NCERT concepts + 7 sample-pack concepts
+    assert len(mapping) == 142                             # 50 with an exact link (43 NCERT + 7 sample-pack) + 92 partial-only
     assert mapping["fraction_division"] == 38
     assert "percentages" not in mapping                    # exact, but skill 75 (Percents) has tier C data
-    assert "C06-MAT-05-04" not in mapping                  # partial links never feed AKT
+    assert mapping["C06-MAT-05-04"] == 53                  # partial links feed AKT too (Mrityunjay's handover)
     assert not any("-SCI-" in c for c in mapping)          # science is unmapped
     assert mapping["C09-MAT-03-08"] == 79                  # integers +/- (12,741 rows) over x/÷ (7,058 rows)
+
+
+def test_map_gate_prefers_exact_over_partial(skill_map_db):
+    top = skill_map_db.query(KtSkillRow).filter_by(eligible_for_exact=True).order_by(KtSkillRow.n_rows.desc()).first()
+    assert top.checkpoint_index != 38
+    skill_map_db.add(ConceptSkillRow(                      # a partial link on the skill with the most data
+        mapping_id=f"fraction_division__S{top.assistments_skill_id}", concept_id="fraction_division",
+        skill_index=top.checkpoint_index, mapping_type="partial", evidence="test", review_status="draft_pending_expert",
+        model_use="test", source="test"))
+    skill_map_db.commit()
+    assert akt.load_map(skill_map_db)["fraction_division"] == 38   # the exact link still wins
 
 
 def test_predicts_only_mapped_concepts(tracer):
@@ -85,7 +96,7 @@ def test_empty_map_falls_back_until_loaded(monkeypatch):
     with SessionLocal() as db:
         load_skill_mapping.load(db, skills, links)
         db.commit()
-    assert akt.reload_map() == 50                          # the loader ran: reload picks it up
+    assert akt.reload_map() == 142                         # the loader ran: reload picks it up
     assert akt.get_tracer() is not None
 
 
@@ -95,7 +106,7 @@ def test_reload_drops_a_rejected_link(tracer, skill_map_db, monkeypatch):
     row.review_status = "rejected"
     skill_map_db.commit()
     assert tracer.skill_of("fraction_division") == 38      # kept in memory until a reload
-    assert akt.reload_map() == 49
+    assert akt.reload_map() == 141
     assert tracer.skill_of("fraction_division") is None
 
 

@@ -193,8 +193,8 @@ class KtSkillRow(Base):
 
 class ConceptSkillRow(Base):
     """One NCERT concept to AKT skill link (or an explicit 'unmapped' row with no skill). mapping_id is
-    "{concept}__S{assistments id}" or "{concept}__NONE". Only exact links on reliable skills should feed AKT;
-    partial links are supporting evidence; unmapped concepts (all of science) use smoothed accuracy."""
+    "{concept}__S{assistments id}" or "{concept}__NONE". Exact and partial links on reliable skills feed AKT
+    (exact preferred, akt.load_map); unmapped concepts (all of science) use smoothed accuracy."""
     __tablename__ = "concept_skill_map"
     mapping_id: Mapped[str] = mapped_column(primary_key=True)
     concept_id: Mapped[str] = mapped_column(index=True)   # graph concept id, e.g. C07-MAT-08-01
