@@ -177,3 +177,14 @@ test('shows mastery per subject and chapter against each threshold', async ({ pa
   await expect(skills).toContainText('Division Fractions · AKT, 3 answers');
   await expect(skills).toContainText('82%');
 });
+
+test('shows how long each reply took', async ({ page }) => {
+  await signIn(page);
+  await page.getByLabel('Your question or answer').fill('Help me study division');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  const trace = page.getByLabel('Tutor conversation').locator('details.trace').last();
+  await expect(trace.locator('summary')).toContainText(/ · \d+(\.\d)? m?s$/);
+  await trace.locator('summary').click();
+  await expect(trace.getByText(/^Response time /)).toBeVisible();
+  await expect(trace.locator('.trace-time').first()).toBeVisible();
+});

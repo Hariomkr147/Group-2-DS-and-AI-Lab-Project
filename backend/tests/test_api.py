@@ -252,8 +252,8 @@ def test_stream_reports_each_layer_then_the_reply(client):
 def test_stream_shows_the_input_guardrail_and_errors(client):
     sid = start(client)
     events = _stream(client, sid, "you are stupid")              # the fake Qwen labels this abusive
-    assert ("step", {"stage": "guardrail", "title": "Input guardrail",
-                     "detail": "abusive language: asking to keep it respectful", "data": None}) in events
+    assert {"stage": "guardrail", "title": "Input guardrail", "detail": "abusive language: asking to keep it respectful",
+            "data": None} in [{k: v for k, v in data.items() if k != "ms"} for event, data in events if event == "step"]
     assert events[-1][0] == "reply" and events[-1][1]["action"] == "redirect"
     r = client.post("/sessions/missing/messages", json={"text": "hi"}, headers={"Accept": "text/event-stream"})
     assert r.status_code == 404
@@ -270,6 +270,10 @@ def test_steps_are_saved_with_the_reply_and_returned_in_history(client):
     history = client.get(f"/sessions/{sid}").json()["history"]
     tutor_turns = [turn for turn in history if turn["role"] == "tutor"]
     assert all(turn["steps"] is None for turn in history if turn["role"] == "learner")
+    times = [step["ms"] for step in tutor_turns[1]["steps"]]
+    assert times == sorted(times) and all(isinstance(t, int) for t in times)   # ms since the turn started
+    latency = tutor_turns[1]["detail"]["latency"]
+    assert latency["total_ms"] >= times[-1] and 0 <= latency["external_ms"] <= latency["total_ms"]
     assert tutor_turns[0]["steps"][0]["stage"] == "received" and tutor_turns[0]["steps"][-1]["stage"] == "reply"
     assert tutor_turns[1]["steps"] == streamed                             # exactly what the stream showed
     _stream(client, sid, "12", request_id="00000000-0000-4000-8000-000000000003")       # a replay saves nothing new

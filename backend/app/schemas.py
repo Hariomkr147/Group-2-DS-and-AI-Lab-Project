@@ -150,6 +150,20 @@ class Resource(BaseModel):
     passage_id: str | None = None
 
 
+class ServiceCall(BaseModel):
+    """One outbound HTTP call made during a turn (a model API, the Qwen host, the NCERT embedder)."""
+    service: str
+    ms: int
+    status: int | str
+
+
+class Latency(BaseModel):
+    """Where a turn's time went (services/trace.latency)."""
+    total_ms: int                  # from receiving the message to the reply being ready (saving excluded)
+    external_ms: int               # of which waiting on outside services
+    calls: list[ServiceCall] = Field(default_factory=list)
+
+
 class TutorReply(BaseModel):
     reply: str
     action: Action
@@ -161,6 +175,7 @@ class TutorReply(BaseModel):
     wrong_step: int | None = None      # first wrong line of the learner's working (1-based), when working was sent
     chapter: Chapter | None = None
     generation: Literal["hosted", "extractive"] | None = None
+    latency: Latency | None = None     # how long the turn took; a replay returns the original turn's numbers
 
 
 class TraceStep(BaseModel):
@@ -169,6 +184,7 @@ class TraceStep(BaseModel):
     title: str
     detail: str = ""
     data: dict | None = None   # structured detail, e.g. the scores behind a prerequisite_check decision
+    ms: int | None = None      # milliseconds from the start of the turn (None for steps saved before this existed)
 
 
 class Turn(BaseModel):
