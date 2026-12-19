@@ -316,6 +316,15 @@ progress { width: 100%; accent-color: var(--accent); }
 .mastery-list summary > span:last-child { flex-shrink: 0; }
 .mastery-list .readiness li > span:first-child { overflow-wrap: anywhere; }
 .mastery-list .readiness li > span:last-child { flex-shrink: 0; }
+.mastery-how { position: relative; display: flex; align-items: center; gap: .2rem; margin-bottom: 0; }
+.mastery-how .tip { position: static; }                       /* the note spans the panel line, not the small icon */
+.mastery-how .tip-text { left: 0; right: 0; width: auto; }
+.mastery-list .readiness li.chapter-row { display: block; }
+.chapter-line { display: flex; justify-content: space-between; gap: .5rem; }
+.chapter-line > span:first-child { overflow-wrap: anywhere; }
+.chapter-line > span:last-child { flex-shrink: 0; }
+.skill-parts { list-style: none; margin: .15rem 0 .1rem; padding: 0 0 0 .9rem; border-left: 2px solid var(--line); font-size: .88rem; }
+.mastery-list .skill-parts li { padding-block: .1rem; }
 .mastered { color: var(--mark-ink); background: var(--mark-wash); padding: 0 .4rem; border-radius: 6px; font-weight: 700; }
 .mastery-meter { position: relative; height: .6rem; margin: .25rem 0 .5rem; border-radius: 999px; background: var(--wash); }
 .mastery-meter i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); transition: width 400ms var(--ease-out); }

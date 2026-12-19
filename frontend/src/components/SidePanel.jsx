@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { Icon } from './Icon.jsx';
 import { RichText, SourceLink, sourceTitle } from './RichText.jsx';
 
 export default function SidePanel({ selection, isTextbook, progress, progressError, onRetry, studyGraph, studyError,
@@ -64,6 +65,20 @@ function MasteryMeter({ value, threshold, label }) {
   </div>;
 }
 
+const answersWord = (n) => `${n} answer${n === 1 ? '' : 's'}`;
+
+// What a chapter's mastery is made of: AKT's chance of a right next answer on each trained skill, and the share
+// right on answers with no skill. Shown only when AKT scored part of the chapter; otherwise the chapter line says it all.
+function SkillParts({ parts }) {
+  if (!parts.some((part) => part.source === 'akt')) return null;
+  return <ul className="skill-parts" aria-label="Chance of a right next answer per skill">{parts.map((part) =>
+    <li key={part.skill_index ?? 'accuracy'}>
+      <span>{part.skill ?? (part.source === 'akt' ? `Skill ${part.skill_index}` : 'Topics without a trained skill')}
+        <span className="muted"> · {part.source === 'akt' ? 'AKT' : 'share right'}, {answersWord(part.answers)}</span></span>
+      <span>{percent(part.mastery)}</span>
+    </li>)}</ul>;
+}
+
 function Mastery({ mastery, error, onRetry, selection }) {
   if (error) return <div className="reference-content"><p className="error" role="alert">Mastery is temporarily unavailable.</p><button onClick={onRetry}>Retry mastery</button></div>;
   if (!mastery) return <p className="reference-content muted" role="status">Loading mastery…</p>;
@@ -81,16 +96,24 @@ function Mastery({ mastery, error, onRetry, selection }) {
           <MasteryMeter value={subject.mastery} threshold={subject.mastery_threshold} label={name} />
           <p className="muted">{subject.chapters_practised} of {subject.chapters_total} chapters practised · {subject.chapters_mastered} mastered</p>
           <p className="muted">{subject.correct} of {subject.answers} checked answers right · each chapter mastered at {percent(subject.mastery_threshold)}</p>
-          <ul className="readiness">{subject.chapters.map((chapter) => <li key={chapter.concept_id}>
-            <span>Ch {chapter.chapter} {chapter.title}</span>
-            <span title={`Mastered at ${percent(chapter.mastery_threshold)}, ${SOURCE[chapter.source]}`}>
-              {percent(chapter.mastery)}{chapter.mastered && <span className="mastered"> ✓</span>}
-            </span>
+          <ul className="readiness">{subject.chapters.map((chapter) => <li key={chapter.concept_id} className="chapter-row">
+            <div className="chapter-line">
+              <span>Ch {chapter.chapter} {chapter.title}</span>
+              <span title={`Mastered at ${percent(chapter.mastery_threshold)}, ${SOURCE[chapter.source]}`}>
+                {percent(chapter.mastery)}{chapter.mastered && <span className="mastered"> ✓</span>}
+              </span>
+            </div>
+            <SkillParts parts={chapter.parts ?? []} />
           </li>)}</ul>
         </details>
       </li>;
     })}</ul>
-    <p className="muted">A subject’s percentage is the average over all its chapters, with chapters you haven’t practised counting as 0; it is marked mastered once every chapter is. Maths chapters linked to a trained skill use AKT knowledge tracing; the rest, and all of science, use the share of answers right.</p>
+    <p className="muted mastery-how">How mastery is worked out
+      <span className="tip">
+        <button type="button" className="tip-button" aria-label="How mastery is worked out" aria-describedby="mastery-note"><Icon name="info" /></button>
+        <span id="mastery-note" role="tooltip" className="tip-text">A subject’s percentage is the average over all its chapters, with chapters you haven’t practised counting as 0; it is marked mastered once every chapter is. Maths chapters linked to a trained skill use AKT knowledge tracing; the rest, and all of science, use the share of answers right. Under a chapter, each skill shows AKT’s chance that your next answer on it is right; the chapter is their average, weighted by answers.</span>
+      </span>
+    </p>
   </div>;
 }
 

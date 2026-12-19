@@ -149,7 +149,8 @@ test('shows mastery per subject and chapter against each threshold', async ({ pa
   await page.route('**/learners/*/mastery', (route) => route.fulfill({ json: { learner_id: 'browser-tester', course_id: 'ncert', subjects: [
     { grade: 7, subject: 'maths', mastery: 0.82, mastery_threshold: 0.7, mastered: true, source: 'akt', answers: 3, correct: 3,
       chapters_total: 1, chapters_practised: 1, chapters_mastered: 1,
-      chapters: [{ ...chapter(8, 'Working with Fractions', 0.82, true, 'akt'), concept_id: '7-maths-gegp1-8', book_code: 'gegp1' }] },
+      chapters: [{ ...chapter(8, 'Working with Fractions', 0.82, true, 'akt'), concept_id: '7-maths-gegp1-8', book_code: 'gegp1',
+        parts: [{ skill_index: 38, skill: 'Division Fractions', mastery: 0.82, source: 'akt', answers: 3, correct: 3 }] }] },
     { grade: 10, subject: 'science', mastery: 0.08, mastery_threshold: 0.7, mastered: false, source: 'accuracy', answers: 6, correct: 4,
       chapters_total: 13, chapters_practised: 2, chapters_mastered: 0,
       chapters: [chapter(11, 'Electricity', 0.6, false), chapter(12, 'Magnetic Effects', 0.5, false)] },
@@ -170,4 +171,9 @@ test('shows mastery per subject and chapter against each threshold', async ({ pa
   await expect(science.getByRole('img', { name: 'Class 10 Science: 8% mastery, 70% needed' })).toBeVisible();
   await expect(science).toContainText('2 of 13 chapters practised · 0 mastered');
   await expect(science).toContainText('4 of 6 checked answers right · each chapter mastered at 70%');
+  await expect(science.getByRole('list', { name: 'Chance of a right next answer per skill' })).toHaveCount(0);   // accuracy only
+  await maths.locator('summary').click();
+  const skills = maths.getByRole('list', { name: 'Chance of a right next answer per skill' });
+  await expect(skills).toContainText('Division Fractions · AKT, 3 answers');
+  await expect(skills).toContainText('82%');
 });

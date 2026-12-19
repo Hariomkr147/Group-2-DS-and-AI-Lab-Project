@@ -214,9 +214,22 @@ class Progress(BaseModel):
 
 
 
+class SkillPart(BaseModel):
+    """One part of a chapter's mastery (services/learner_model.chapter_parts): the answers on one AKT skill, scored
+    by AKT's chance of a right next answer on it, or (skill None) the answers with no skill, scored by smoothed
+    accuracy."""
+    skill_index: int | None                  # AKT checkpoint skill index (kt_skills.checkpoint_index)
+    skill: str | None                        # its name; None for the accuracy part
+    mastery: float
+    source: Literal["akt", "accuracy"]
+    answers: int
+    correct: int
+
+
 class ChapterMastery(BaseModel):
     """Mastery on one NCERT chapter against its mastery threshold: AKT on the answers linked to a concept with a
-    skill, smoothed accuracy on the rest, weighted by their answers (services/learner_model.chapter_score)."""
+    skill, smoothed accuracy on the rest, weighted by their answers (services/learner_model.chapter_score).
+    parts lists those pieces, so the panel can show the chance per skill."""
     concept_id: str                          # the chapter id answers are recorded on, e.g. 7-maths-gegp1-8
     book_code: str
     chapter: int
@@ -227,6 +240,7 @@ class ChapterMastery(BaseModel):
     source: Literal["akt", "accuracy", "mixed"]
     answers: int
     correct: int
+    parts: list[SkillPart] = []
 
 
 class SubjectMastery(BaseModel):
