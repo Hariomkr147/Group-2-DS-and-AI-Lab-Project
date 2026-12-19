@@ -224,3 +224,26 @@ def test_unsourced_reply_that_states_the_result_or_only_asks_gets_the_fixed_repl
     monkeypatch.setattr(socratic, "_hosted", lambda *a, **kw: draft)        # None: the model is down
     out = v2("what is 1 + 1?", plan=UNSOURCED_PLAN)
     assert out["reply"] == policy.UNSOURCED_FALLBACK
+
+
+CHAT_PLAN = {"intent": "other", "move": "teach", "reason": "A greeting."}
+
+
+def test_chit_chat_with_no_topic_is_answered_by_qwen(v2, monkeypatch):
+    sent = []
+
+    def hosted(text, context, evidence, mode, system=None):
+        sent.append((context, evidence, system))
+        return "Hello! Ask me anything from your chapter, or pick a topic to start."
+    monkeypatch.setattr(socratic, "_hosted", hosted)
+    out = v2("hello", plan=CHAT_PLAN)
+    assert out["reply"] == "Hello! Ask me anything from your chapter, or pick a topic to start."
+    assert out["action"] == "ask" and out["resource"] is None
+    context, evidence, system = sent[-1]
+    assert context.startswith("Topic: none open") and "No topic is open yet" in evidence
+    assert "invite them to ask a question or pick a topic" in system
+
+
+def test_chit_chat_gets_the_topic_menu_when_qwen_is_down(v2, monkeypatch):
+    monkeypatch.setattr(socratic, "_hosted", lambda *a, **kw: None)
+    assert v2("hello", plan=CHAT_PLAN)["reply"].startswith("Which topic")

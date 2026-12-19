@@ -9,7 +9,8 @@ Rules kept in code, whatever the plan says:
 - Topic options are passages in the session's class and subject that ncert.band does not reject; with none, the
   same subject in every class (unscoped, so band is stricter). With none there either, a request to switch gets
   the topic menu rather than a guess. A study question with no topic open and no option
-  is taught without a passage (_unsourced): no topic opens and no answer is recorded. Teaching an option the band marks "confirm" asks
+  is taught without a passage (_unsourced): no topic opens and no answer is recorded. A teach with no topic open
+  and nothing to study ("hi", "thanks") gets Qwen's own reply (_open_chat), with the topic menu as its fallback. Teaching an option the band marks "confirm" asks
   "Do you mean ...?" first (State.offered); the reply is read in tutor.py before the next plan.
 - Prerequisite options come from ncert.prerequisites, as in v1: the learning graph first, then earlier topics
   nearest in meaning (embeddings) when the graph has none for the topic.
@@ -230,8 +231,10 @@ def apply(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered) -> 
             st.offered = chosen.topic                         # middling match: the learner confirms it first
             trace.emit("retrieval", "Match confidence", f"asking before opening “{chosen.topic.title}”")
             return Move(Action.ASK, fixed=confirm_question(chosen.topic))
-        if chosen is None and st.topic is None:            # a study question no textbook section matched
-            return _unsourced(p)
+        if chosen is None and st.topic is None:            # no topic open and no textbook section matched
+            if planner.study_request(p, g.inp):
+                return _unsourced(p)
+            return _open_chat(p, st, _menu(state_mod.scope(session), st))
         if chosen is not None and chosen.topic != st.topic:
             st.open_topic(chosen.topic)
         return _teach(st, "", _TEACH_BRIEF.get(p.intent, _TEACH_DEFAULT), Action.EXPLAIN, p)
@@ -302,6 +305,18 @@ def _unsourced(p: Plan) -> Move:
     note = _safe_note(p, State())
     brief = _TEACH_BRIEF.get(p.intent, _TEACH_DEFAULT) + (f" Planner's note: {note}" if note else "")
     return Move(Action.EXPLAIN, mode="explain", goal="unsourced", brief=brief, fallback=UNSOURCED_FALLBACK)
+
+
+OPEN_CHAT_EVIDENCE = "No topic is open yet. The student can ask a question or pick a topic from the chapter list."
+
+
+def _open_chat(p: Plan, st: State, menu: str) -> Move:
+    """No topic open and nothing to study ("hi", "thanks"): Qwen answers the message itself and invites a question.
+    The topic menu is sent instead when the model is down or its draft is rejected."""
+    note = _safe_note(p, st)
+    brief = ("No topic is open. Reply to the learner's message, then invite them to ask a question or pick a topic."
+             + (f" Planner's note: {note}" if note else ""))
+    return Move(Action.ASK, mode="explain", goal="open_chat", brief=brief, fallback=menu, evidence=OPEN_CHAT_EVIDENCE)
 
 
 def _hint(st: State, p: Plan, g: Gathered, brief: str = "") -> Move:

@@ -225,18 +225,18 @@ def test_switch_without_a_topic_redirected_by_the_model_falls_back_to_the_menu(m
 
 
 def test_a_blocked_plan_is_sent_back_and_the_repaired_plan_is_used(model):
-    fake = model([{"intent": "off_course", "move": "teach", "reason": "x"},
-                  {"intent": "explain", "move": "show_menu", "reason": "No topic matched; show the list."}])
-    p = planner.plan(_input("tell me about atoms", st.State()))
-    assert (p.source, p.intent, p.move) == ("model", "explain", "show_menu")
+    fake = model([{"intent": "switch", "move": "redirect", "reason": "x"},
+                  {"intent": "switch", "move": "show_menu", "reason": "No topic matched; show the list."}])
+    p = planner.plan(_input("hello", st.State()))
+    assert (p.source, p.intent, p.move) == ("model", "switch", "show_menu")
     assert len(fake.prompts) == 2 and "repair" not in json.loads(fake.prompts[0])
     repair = json.loads(fake.prompts[1])["repair"]
-    assert repair["previous_plan"]["move"] == "teach" and "no topic open" in repair["rejected_because"]
+    assert repair["previous_plan"]["move"] == "redirect" and "redirect is only" in repair["rejected_because"]
 
 
 def test_rules_decide_when_the_repair_is_blocked_too(model):
-    fake = model({"intent": "off_course", "move": "teach", "reason": "x"})
-    p = planner.plan(_input("tell me about atoms", st.State()))
+    fake = model({"intent": "switch", "move": "redirect", "reason": "x"})
+    p = planner.plan(_input("hello", st.State()))
     assert p.source == "rules" and len(fake.prompts) == 2
 
 
@@ -353,12 +353,12 @@ def _line(ref):
 
 
 def test_references_point_at_the_code_that_decided(model, monkeypatch):
-    model({"intent": "off_course", "move": "teach", "reason": "x"})
+    model({"intent": "switch", "move": "redirect", "reason": "x"})
     events = _planner_events(monkeypatch)
-    planner.plan(_input("tell me about atoms", st.State()))
+    planner.plan(_input("hello", st.State()))
     checked = [e for e in events if e["stage"] == "planner_check"][0]
     assert checked["data"]["ref"].endswith("check()") and "rejected: " in checked["detail"] and ".py" not in checked["detail"]
-    assert "teach with no topic open needs a topic option" in _line(checked["data"]["ref"])
+    assert "redirect is only for" in _line(checked["data"]["ref"])
     final = events[-1]
     assert final["data"]["source"] == "rules" and "return move(" in _line(final["data"]["ref"])
     assert "decided by the rules" in final["detail"] and ".py" not in final["detail"]
@@ -367,4 +367,18 @@ def test_references_point_at_the_code_that_decided(model, monkeypatch):
 def test_a_study_question_may_be_taught_with_no_topic_open():
     inp = _input("what is 1 + 1?", st.State())
     assert planner.check(planner.Plan(intent="explain", move="teach"), inp) is None
-    assert planner.check(planner.Plan(intent="other", move="teach"), inp).blocking
+
+
+@pytest.mark.parametrize("message", ["hello", "ok", "42", "thanks"])
+def test_teach_with_no_topic_open_is_not_rejected_for_chit_chat(message):
+    """Qwen answers it instead (policy._open_chat)."""
+    plan = planner.Plan(intent="other", move="teach")
+    inp = _input(message, st.State())
+    assert planner.check(plan, inp) is None and not planner.study_request(plan, inp)
+
+
+@pytest.mark.parametrize("message, kw", [
+    ("tell me about atoms", {}), ("3 x 4", {}), ("give an example of a metal", {}),
+    ("I don't understand valency", {}), ("magnets", {"router_scope": "supported"})])
+def test_a_study_message_is_a_study_request_whatever_its_intent(message, kw):
+    assert planner.study_request(planner.Plan(intent="other", move="teach"), _input(message, st.State(), **kw))

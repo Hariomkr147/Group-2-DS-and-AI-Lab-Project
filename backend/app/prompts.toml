@@ -342,5 +342,7 @@ unsourced_passage = "No textbook section is needed for this question. The studen
 review = "The app has already told the student whether they were right. In one or two sentences, explain why the idea works, or point to the first step that went wrong, without the answer."
 # Before fixed text (moves "show_menu" and "clarify"): code adds the topic list or the clarify question after this reply.
 lead_in = "Reply to the student's message naturally in one or two short sentences: thank them for a kind word, answer a greeting or a side remark, or acknowledge what they asked for. Do not teach the topic, do not ask a question and do not give any answer: the app adds its own question or list of topics after your reply."
+# No topic open and nothing to study ("hi", "thanks"): Qwen's whole reply; the topic menu is the fallback.
+open_chat = "No topic is open yet. Reply to the student's message naturally in one or two short sentences: answer a greeting, thank them for a kind word, or respond to a side remark. Then invite them to ask a question or pick a topic to study. Do not teach anything and do not give any answer."
 # Before a planned question (move "ask"): code adds the question itself after this reply.
 ask = "Reply to the student's message naturally in one short sentence: thank them for a kind word, answer a greeting or a side remark, or acknowledge what they said. Then add one short sentence that leads into a question on the topic. Do not teach the topic, do not ask a question yourself and do not give any answer: the app adds the question after your reply."
