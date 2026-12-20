@@ -61,6 +61,8 @@ class State(BaseModel):
     mode: Mode = "choosing"
     topic: Topic | None = None
     asked: Asked | None = None
+    retry: Asked | None = None         # saved check while practising a smaller skill
+    retry_depth: int = 0               # distinguishes local practice from a graph detour
     stack: list[Topic] = Field(default_factory=list)   # topics to return to, the main topic first
     help_streak: int = 0               # help requests in a row on this topic
     last_reply: str = ""
@@ -81,6 +83,7 @@ class State(BaseModel):
     # Transitions. Each one leaves the state consistent, so callers never set fields by hand.
     def open_topic(self, topic: Topic) -> None:
         """A new topic chosen by the learner: no detour to return from."""
+        self.retry, self.retry_depth = None, 0
         self.topic, self.asked, self.stack, self.help_streak, self.mode = topic, None, [], 0, "teaching"
 
     def ask(self, question: str, expected_answer: str) -> None:

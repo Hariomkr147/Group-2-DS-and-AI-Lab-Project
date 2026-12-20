@@ -111,6 +111,7 @@ class Plan(BaseModel):
     menu_item: int | None = None       # teach: 1-based pick from PlanInput.menu; policy opens it, no search
     judgement: Literal["correct", "partial", "wrong"] | None = None
     misconception: str | None = None
+    exercise: bool = False
     next_question: str | None = None
     expected_answer: str | None = None
     reason: str = ""
@@ -401,6 +402,10 @@ def _prompt(inp: PlanInput, repair: Attempt | None = None) -> str:
 def _public(p: Plan, inp: PlanInput) -> dict:
     """The plan without the answer key, for the trace the learner sees."""
     data = p.model_dump(exclude={"expected_answer"})
+    if inp.state.asked or inp.state.retry or p.exercise or p.next_question:
+        # A free-form explanation of a misconception can itself reveal a solution.
+        data.update(reason="", misconception=None, next_question=None)
+        return data
     keys = [k for k in (p.expected_answer, inp.state.asked.expected_answer if inp.state.asked else None) if k]
     if any(guardrails.leaks_answer(data["reason"], key) for key in keys):
         data["reason"] = ""            # the model was told not to, but the log is shown to the learner

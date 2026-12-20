@@ -77,20 +77,18 @@ def test_ethane_chat_through_v2(v2):
                topic_heading=HEADING, new_topic=True)
     assert first["action"] == "explain" and first["resource"]["passage_id"] == "p-bonds"
 
+    # Tracked exercises bypass the writer, so no mock writer replies should be queued for them.
     ask = v2("explain ethane", plan={"intent": "explain", "move": "teach", "reason": "Asked about ethane.",
                                      "next_question": "How many covalent bonds are in ethane?",
-                                     "expected_answer": "7"},
-             reply="Ethane has two carbons and six hydrogens. What do you think?")
-    assert ask["reply"].endswith("How many covalent bonds are in ethane?")
+                                     "expected_answer": "7"})
+    assert ask["reply"] == "How many covalent bonds are in ethane?"
 
-    # The planner wrongly says "correct"; the numbers are compared in code.
-    wrong = v2("8", plan={"intent": "answer", "move": "feedback", "judgement": "correct", "reason": "x"},
-               reply="You're on the right track! Count the bond between the two carbons once.")
+    # The planner wrongly says "correct". The numbers are compared in code.
+    wrong = v2("8", plan={"intent": "answer", "move": "feedback", "judgement": "correct", "reason": "x"})
     assert wrong["action"] == "hint" and wrong["reply"].startswith("Not quite yet.")
-    assert "right track" not in wrong["reply"]
+    assert "right track" not in wrong["reply"] and "7" not in wrong["reply"]
 
-    right = v2("7", plan={"intent": "answer", "move": "feedback", "judgement": "correct", "reason": "x"},
-               reply="Six C-H bonds and one C-C bond.")
+    right = v2("7", plan={"intent": "answer", "move": "feedback", "judgement": "correct", "reason": "x"})
     assert right["action"] == "done" and right["reply"].startswith("Yes, that's right.")
 
     menu = v2("let's switch to another topic", plan={"intent": "switch", "move": "show_menu", "reason": "x"},

@@ -24,7 +24,7 @@ import os
 import re
 
 from ... import prompts
-from ...schemas import Chapter, TutorReply
+from ...schemas import Action, Chapter, TutorReply
 from .. import guardrails, ncert, socratic, trace
 from .policy import Move
 from .state import State
@@ -113,9 +113,12 @@ def _written(st: State, move: Move, text: str, history: list[dict]) -> tuple[str
                f"{_MODE_WORDS.get(move.mode, move.mode)}, grounded in “{title}”")
     # The part of the topic to read: what the learner said, and the question they are working on, if any.
     focus_query = "\n".join(part for part in (st.asked.question if st.asked else "", text) if part)
+    goal = move.goal or move.mode
+    if move.action in (Action.BACKTRACK, Action.ADVANCE):
+        goal = "review_topic"
     reply, generation, why = socratic.grounded(text, context, move.passage, mode=move.mode,
                                                previous_reply=st.last_reply, focus_query=focus_query,
-                                               system=_SYSTEM.format(goal=_GOALS[move.goal or move.mode]),
+                                               system=_SYSTEM.format(goal=_GOALS[goal]),
                                                history=history or None)
     # OUTPUT_LEAK_GUARD off (the default): Qwen's reply is sent as written, with no filler, answer or praise edits.
     guard = guardrails.leak_guard_enabled()

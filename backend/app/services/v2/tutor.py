@@ -19,7 +19,7 @@ from ...db import LearnerStateRow, SessionRow, TurnRow
 from ...schemas import Action, InputLabel, TutorReply
 from .. import guardrails, ncert, socratic, trace
 from .. import tutor as v1
-from . import planner, policy, responder, state as state_mod
+from . import planner, policy, practice, responder, state as state_mod
 from .policy import Move
 from .state import State, Topic
 
@@ -66,7 +66,8 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
     if move is None:
         gathered = policy.gather(db, session, st, text, router_intent=intent, router_scope=scope)
         history = gathered.inp.history
-        move = policy.apply(db, session, st, planner.plan(gathered.inp, session.id), gathered)
+        plan = planner.plan(gathered.inp, session.id)
+        move = practice.apply(db, session, st, plan, gathered)
     reply = responder.respond(st, move, text, history)
     _save(db, session, st, text, reply)
     return reply
