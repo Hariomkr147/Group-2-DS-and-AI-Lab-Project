@@ -140,10 +140,10 @@ def leak_guard_enabled() -> bool:
     return os.getenv("OUTPUT_LEAK_GUARD", "off").strip().lower() in ("on", "1", "true", "yes")
 
 
-def leaks_result(reply: str, problem: str) -> bool:
+def leaks_result(reply: str, problem: str, *, force: bool = False) -> bool:
     """True when the reply states a likely result of the student's problem (see likely_results). Works without a
-    known answer, so it also guards free-form NCERT questions. Always False unless leak_guard_enabled()."""
-    if not leak_guard_enabled():
+    known answer, so it also guards free-form NCERT questions. Pass force=True for protected exercise turns."""
+    if not force and not leak_guard_enabled():
         return False
     results = likely_results(problem)
     leaked = bool(results) and any(value in results for value in _values(reply))

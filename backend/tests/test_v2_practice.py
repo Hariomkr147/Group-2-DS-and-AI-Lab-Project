@@ -89,8 +89,9 @@ def test_help_and_partial_answers_are_not_wrong_attempts(practice_chat):
     assert state()["asked"]["wrong"] == 0
 
 
-def test_malformed_question_is_not_sent(practice_chat):
-    res = practice_chat("Find the current", plan={**TEACH, "next_question": "The current is 3. Why?",
+def test_malformed_question_is_not_sent(v2):
+    v2(f"Help me understand {HEADING}.", topic_heading=HEADING, new_topic=True, reply="Welcome.")
+    res = v2("Find the current", reply="The current is 3. Why?", plan={**TEACH, "next_question": "The current is 3. Why?",
                                                   "expected_answer": "3"})
     assert "3" not in res["reply"] and not state()["asked"]
 
@@ -109,3 +110,30 @@ def test_other_science_check_does_not_disclose_key(practice_chat):
                   "next_question": "What quantity does the ammeter measure?", "expected_answer": "current"})
     turn = practice_chat("voltage", plan=WRONG)
     assert "current" not in turn["reply"].lower() and turn["action"] == "hint"
+
+@pytest.mark.parametrize("guard", ["on", "off"])
+@pytest.mark.parametrize("has_topic", [False, True])
+def test_help_uses_qwen_when_no_graded_step(v2, monkeypatch, guard, has_topic):
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", guard)
+    if has_topic:
+        v2(f"Help me understand {HEADING}.", topic_heading=HEADING, new_topic=True, reply="Welcome.")
+    question = "Can you help me find the roots of x squared minus 16?"
+    draft = "Try factoring the difference of squares. Which two factors could you use?"
+    calls = []
+    def hosted(text, context, evidence, mode, system=None):
+        calls.append(text)
+        return draft
+    monkeypatch.setattr(socratic, "_hosted", hosted)
+    out = v2(question, plan={"intent": "help", "move": "teach"})
+    assert calls == [question]
+    assert out["reply"] == draft and out["generation"] == "hosted"
+    assert bool(out["resource"]) == has_topic
+
+
+@pytest.mark.parametrize("draft", [None, "Yes, the answer is 42. Why?", "It is 42. Why?"])
+def test_untracked_exercise_rejects_leaks_and_handles_outage(v2, monkeypatch, draft):
+    monkeypatch.setenv("OUTPUT_LEAK_GUARD", "off")
+    monkeypatch.setattr(socratic, "_hosted", lambda *args, **kwargs: draft)
+    out = v2("Calculate 6 times 7", plan=TEACH)
+    assert out["generation"] is None and "42" not in out["reply"]
+    assert "last step" in out["reply"]

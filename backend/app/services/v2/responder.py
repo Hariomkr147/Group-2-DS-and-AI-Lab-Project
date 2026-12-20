@@ -67,6 +67,24 @@ def respond(st: State, move: Move, text: str, history=()) -> TutorReply:
         generation=generation, misconception=move.misconception)
 
 
+def _guided(move: Move, text: str, reply: str | None, why: str) -> tuple[str, str | None]:
+    """Check exercise drafts even when the general output guard is disabled."""
+    draft = without_filler(reply or "")
+    if not draft:
+        why = why or "empty draft"
+    elif (any(shows(draft, key) for key in move.hidden)
+          or guardrails.leaks_result(draft, text, force=True)
+          or re.search(r"(?i)(?:^|[.!?]\s+)(?:yes|no|true|false)\b|\bthe answer is\b", draft)):
+        why = "the draft disclosed a result"
+    elif "?" not in draft:
+        why = "the draft lacked a guiding question"
+    else:
+        trace.emit("generation", "Reply ready", "Qwen wrote a guided step")
+        return draft, "hosted"
+    trace.emit("generation", "Reply ready", f"{why}, asking for the student's working")
+    return move.fallback, None
+
+
 def _unsourced(move: Move, text: str, history: list[dict]) -> tuple[str, str | None]:
     """A reply with no textbook passage (policy._unsourced, or policy._open_chat for a message with nothing to
     study). Guarded like a lead-in: no result of the learner's problem, no filler opener and at least one
@@ -77,6 +95,8 @@ def _unsourced(move: Move, text: str, history: list[dict]) -> tuple[str, str | N
     reply, why = socratic.converse(text, f"Topic: none open\nTutor plan: {move.brief}",
                                    move.evidence or _GOALS["unsourced_passage"],
                                    _SYSTEM.format(goal=_GOALS[move.goal]), history)
+    if move.goal == "guide":
+        return _guided(move, text, reply, why)
     if reply and reply.strip() and not guardrails.leak_guard_enabled():     # OUTPUT_LEAK_GUARD off: sent as written
         trace.emit("generation", "Reply ready", "written by our fine-tuned Qwen, without a textbook passage")
         return reply.strip(), "hosted"
@@ -94,7 +114,7 @@ def _unsourced(move: Move, text: str, history: list[dict]) -> tuple[str, str | N
     return kept, "hosted"
 
 
-def _written(st: State, move: Move, text: str, history: list[dict]) -> tuple[str, str]:
+def _written(st: State, move: Move, text: str, history: list[dict]) -> tuple[str, str | None]:
     if move.passage is None:
         return _unsourced(move, text, history)
     title = st.topic.title if st.topic else ncert.topic_title(move.passage["heading"])
@@ -120,6 +140,8 @@ def _written(st: State, move: Move, text: str, history: list[dict]) -> tuple[str
                                                previous_reply=st.last_reply, focus_query=focus_query,
                                                system=_SYSTEM.format(goal=_GOALS[goal]),
                                                history=history or None)
+    if move.goal == "guide":
+        return _guided(move, text, reply if generation == "hosted" else None, why)
     # OUTPUT_LEAK_GUARD off (the default): Qwen's reply is sent as written, with no filler, answer or praise edits.
     guard = guardrails.leak_guard_enabled()
     if guard and generation == "hosted":

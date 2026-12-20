@@ -42,13 +42,13 @@ _SKILLS = (
 
 
 def _skill(question):
-    return next((row[1:] for row in _SKILLS if re.search(row[0], question, re.I)), (
-        "Write down the given information and underline what you need to find.",
-        None, None))
+    return next((row[1:] for row in _SKILLS if re.search(row[0], question, re.I)), (None, None, None))
 
 
 def _retry(asked):
     clue, _, _ = _skill(asked.question)
+    if not clue:
+        return asked.question
     if guardrails.leaks_answer(clue.casefold(), asked.expected_answer.casefold()):
         clue = "Try drawing the problem and marking what you know."
     return clue + "\n\n" + asked.question
@@ -173,15 +173,21 @@ def apply(db, session, st, plan, gathered):
         return _fixed(move, move.lead + _retry(old))
     if move.fixed is not None:
         return _fixed(move, move.fixed) if old else move
-    if move.action == Action.PROBE and st.asked and (plan.exercise or plan.intent != "other"):
-        if _valid(st.asked.question, st.asked.expected_answer):
-            return _fixed(move, st.asked.question)
+    probe = move.action == Action.PROBE and st.asked and (plan.exercise or plan.intent != "other")
+    exercise = move.action in (Action.EXPLAIN, Action.HINT) and (
+        st.asked or plan.exercise or _EXERCISE.search(text))
+    if not (probe or exercise):
+        return move
+    if st.asked and _valid(st.asked.question, st.asked.expected_answer):
+        return _fixed(move, st.asked.question)
+
+    # Without a usable graded step, let Qwen guide the actual exercise.
+    # Never append a rejected planner question or expose its answer key.
+    hidden = move.hidden
+    if st.asked:
+        hidden = (*hidden, st.asked.expected_answer)
         st.asked, st.mode = None, "teaching"
-        return _fixed(move, "What information do you have to start with?", action=Action.HINT)
-    if move.action in (Action.EXPLAIN, Action.HINT) and (st.asked or plan.exercise or _EXERCISE.search(text)):
-        if st.asked and _valid(st.asked.question, st.asked.expected_answer):
-            return _fixed(move, st.asked.question)
-        if st.asked:
-            st.asked, st.mode = None, "teaching"
-        return _fixed(move, _skill(text)[0] + " What would you try first?")
-    return move
+    return replace(move, action=Action.HINT if probe else move.action,
+                   goal="guide", mode="guide", question=None, hidden=hidden,
+                   brief="Give a concrete clue for this problem and ask about one smaller step. Leave it unsolved.",
+                   fallback="Which part of the problem are you stuck on? Share your last step so we can check it.")
