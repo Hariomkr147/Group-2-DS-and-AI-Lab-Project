@@ -353,8 +353,8 @@ def band(score: float, is_scoped: bool) -> str:
     good ones; asking keeps the good ones and stops the wrong ones."""
     if score >= HIGH_SCORE or (score >= MIN_SCORE and is_scoped):
         return "open"
-    if score >= RECOVERY_MIN_SCORE:
-        return "confirm"
+    # if score >= RECOVERY_MIN_SCORE:
+    #     return "confirm"
     return "none"
 
 
