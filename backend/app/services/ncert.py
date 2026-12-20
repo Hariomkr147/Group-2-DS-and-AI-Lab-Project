@@ -33,8 +33,8 @@ CHAPTER_MARGIN = 0.025
 # Score bands for opening a topic, from the 29 Nov retrieval calibration (170 queries). The scores
 # are specific to this encoder and release: recalibrate when either changes.
 HIGH_SCORE = 0.675              # at or above: open the topic directly
-RECOVERY_MIN_SCORE = 0.55       # MIN_SCORE down to this: only inside a known class and subject, and only after the
-                                # learner confirms the topic (it recovered real evidence, e.g. q124 at 0.589)
+RECOVERY_MIN_SCORE = 0.55       # below HIGH_SCORE (or MIN_SCORE inside a known class and subject) down to this:
+                                # only after the learner confirms the topic (it recovered real evidence, e.g. q124 at 0.589)
 GRAPH_COURSE_KEY = "ncert-class-6-10-maths-science"   # learning_graph run built over the whole corpus
 log = logging.getLogger(__name__)
 _info_log = logging.getLogger("uvicorn.error")  # info lines show under uvicorn; no app logging config exists
@@ -346,14 +346,14 @@ def scoped(filters: dict) -> bool:
 def band(score: float, is_scoped: bool) -> str:
     """How a topic found with `score` may be opened:
       "open"    - directly (HIGH_SCORE or more, or MIN_SCORE or more inside a known class and subject);
-      "confirm" - ask the learner first ("Do you mean ...?"): MIN_SCORE to HIGH_SCORE with no known class and
-                  subject, where a wrong pick is likelier, or RECOVERY_MIN_SCORE to MIN_SCORE inside a known one;
+      "confirm" - ask the learner first ("Do you mean ...?"): RECOVERY_MIN_SCORE to HIGH_SCORE with no known class
+                  and subject, where a wrong pick is likelier, or RECOVERY_MIN_SCORE to MIN_SCORE inside a known one;
       "none"    - not a match.
     The calibration found that raising the floor to HIGH_SCORE cut wrong picks from 5 to 1 of 21 but held 7 more
     good ones; asking keeps the good ones and stops the wrong ones."""
     if score >= HIGH_SCORE or (score >= MIN_SCORE and is_scoped):
         return "open"
-    if score >= MIN_SCORE or (score >= RECOVERY_MIN_SCORE and is_scoped):
+    if score >= RECOVERY_MIN_SCORE:
         return "confirm"
     return "none"
 

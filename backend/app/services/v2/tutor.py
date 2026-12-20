@@ -58,9 +58,11 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
     if move is None and router_enabled():
         intent, scope = guardrails.classify_input(db, session, text, None)
         move = _guard(intent)
+    history = ()                                           # the recent chat, read once for the planner and the reply
     if move is None:
         move = _offered_reply(st, offered, text)
-    history = ()                                           # the recent chat, read once for the planner and the reply
+        if move is not None:                               # a confirmed topic skips the planner, so read the chat here
+            history = state_mod.recent_turns(db, session)
     if move is None:
         gathered = policy.gather(db, session, st, text, router_intent=intent, router_scope=scope)
         history = gathered.inp.history

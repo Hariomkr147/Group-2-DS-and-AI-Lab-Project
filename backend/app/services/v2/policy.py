@@ -162,19 +162,23 @@ def _wants_topic(st: State, p: Plan) -> bool:
 
 def _find_topic(st: State, p: Plan, scope: dict, text: str) -> Option | None:
     """The best textbook section for the message: a comparison ("A vs B") first, then the session's class and
-    subject, then, only for a plan from the planner model, every class of the subject (a basic question may be
-    taught earlier; unscoped, so ncert.band is stricter). None when nothing matches. The open topic is left out."""
+    subject, then, only for a plan from the planner model, every class and subject (a basic question may be taught
+    earlier, or in another subject; unscoped, so ncert.band asks before opening a middling match). None when nothing matches. The open topic is left out."""
     filters = {k: scope[k] for k in ("grade", "subject") if scope.get(k)}
     compared = _comparison_option(text, filters)
     if compared and compared.topic != st.topic:
         return compared
     found = _search(text, filters, st)
-    if not found and "grade" in filters and p.source == "model":
-        wider = {k: v for k, v in filters.items() if k != "grade"}
-        found = _search(text, wider, st)
-        trace.emit("retrieval", "Wider search", f"nothing in Class {filters['grade']}, so every class of "
-                   f"{wider.get('subject') or 'every subject'}: {len(found)} topic{'s' if len(found) != 1 else ''} found")
+    if not found and filters and p.source == "model":
+        found = _search(text, {}, st)
+        trace.emit("retrieval", "Wider search", f"nothing in {_scope_label(filters)}, so every class and subject: "
+                   f"{len(found)} topic{'s' if len(found) != 1 else ''} found")
     return found[0] if found else None
+
+
+def _scope_label(filters: dict) -> str:
+    parts = [f"Class {filters['grade']}" if filters.get("grade") else "", (filters.get("subject") or "").title()]
+    return " ".join(p for p in parts if p)
 
 
 def _search(text: str, filters: dict, st: State) -> list[Option]:

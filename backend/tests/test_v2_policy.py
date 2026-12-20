@@ -346,12 +346,12 @@ def _searches(monkeypatch, found):
     return searched
 
 
-def test_a_new_topic_widens_to_every_class_when_the_class_has_none(world, monkeypatch):
+def test_a_new_topic_widens_to_every_class_and_subject_when_the_class_has_none(world, monkeypatch):
     early = _row("p-add", "1.2 ADDITION", grade=6, book="femh1", score=0.9)
     searched = _searches(monkeypatch, [early])
     s = st.State()
     _turn(s, "what is 1 + 1?", Plan(intent="explain", move="teach", new_topic=True, source="model"))
-    assert searched == [{"grade": 10, "subject": "science"}, {"subject": "science"}]
+    assert searched == [{"grade": 10, "subject": "science"}, {}]
     assert s.topic.passage_id == "p-add"
 
 

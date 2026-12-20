@@ -53,3 +53,5 @@ services:
         value: akt
       - key: OUTPUT_LEAK_GUARD
         value: "off"
+      - key: V2_HISTORY
+        value: chat
