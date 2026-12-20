@@ -72,15 +72,22 @@ def _turn(s, text, plan, **kw):
 
 # Gather
 
-def test_gather_offers_only_relevant_topics_and_graph_prerequisites(world):
-    world.ranked = [_row("p-ex", "1. Ethane, with the molecular formula C H has"), ETHANE,
-                    {**DALTON, "score": 0.3}]
+def test_gather_offers_graph_prerequisites_and_searches_no_topics(world, monkeypatch):
+    monkeypatch.setattr(policy.ncert, "rank", lambda *a, **k: pytest.fail("topic search before the plan"))
     s = st.State()
     s.open_topic(st.Topic.from_passage(BONDS))
     g = policy.gather(None, SESSION, s, "tell me about saturated hydrocarbons")
     kinds = [(o.kind, o.topic.passage_id) for o in g.inp.options]
-    assert kinds == [("topic", "p-ethane"), ("prerequisite", "p-valence"), ("prerequisite", "p-dalton")]
+    assert kinds == [("prerequisite", "p-valence"), ("prerequisite", "p-dalton")]
     assert "step_back" in g.inp.allowed and g.inp.topic_excerpt.startswith("Carbon")
+
+
+def test_a_new_topic_is_searched_after_the_plan_leaving_out_poor_matches(world):
+    world.ranked = [_row("p-ex", "1. Ethane, with the molecular formula C H has"), {**DALTON, "score": 0.3}, ETHANE]
+    s = st.State()
+    s.open_topic(st.Topic.from_passage(BONDS))
+    _turn(s, "tell me about saturated hydrocarbons", Plan(intent="explain", move="teach", new_topic=True))
+    assert s.topic.passage_id == "p-ethane"
 
 
 def test_no_step_back_without_any_prerequisites(world, monkeypatch):
@@ -264,7 +271,7 @@ def test_teach_a_chosen_topic_clears_the_detour(world):
     world.ranked = [ETHANE]
     s = _asked()
     s.step_back(st.Topic.from_passage(VALENCE))
-    _, move, reply = _turn(s, "teach me saturated hydrocarbons", Plan(intent="switch", move="teach", option=1))
+    _, move, reply = _turn(s, "teach me saturated hydrocarbons", Plan(intent="switch", move="teach", new_topic=True))
     assert s.topic.passage_id == "p-ethane" and not s.in_detour and move.action == Action.EXPLAIN
     assert reply.resource.passage_id == "p-ethane"
 
@@ -297,7 +304,7 @@ def test_only_explain_gets_a_plain_explanation_without_filler(world):
     _, move, reply = _turn(s, "no, you only explain", Plan(intent="explain", move="teach"))
     assert reply.reply.startswith("Covalent bonds form") and "frustrated" not in reply.reply
     sent = world.grounded[0]
-    assert "not questions" in sent["context"] and "Never reply with only a question" in sent["system"]
+    assert "do not give that answer" in sent["context"] and "Never reply with only a question" in sent["system"]
     assert "Socratic" not in sent["system"]                       # v2's own reply prompt, not v1's
 
 
@@ -319,33 +326,59 @@ def test_frustration_brief_never_names_feelings(world):
 
 def test_section_topics_come_before_the_chapter_title_page(world):
     world.ranked = [_row("p-ch", "CHAPTER4 Carbon and its Compounds"), ETHANE]
-    g = policy.gather(None, SESSION, st.State(), "teach me carbon compounds")
-    assert [o.topic.passage_id for o in g.inp.options if o.kind == "topic"] == ["p-ethane", "p-ch"]
+    s = st.State()
+    _turn(s, "teach me carbon compounds", Plan(intent="explain", move="teach", new_topic=True))
+    assert s.topic.passage_id == "p-ethane"
 
 
 def test_planner_prompt_reads_only_explain_as_explain():
     assert "'you only explain'" in planner.SYSTEM and "is explain, not frustrated" in planner.SYSTEM
 
 
-def test_topic_options_widen_to_every_class_of_the_subject(world, monkeypatch):
+def _searches(monkeypatch, found):
+    """ncert.rank finding nothing in the class and `found` in every class; returns the filters searched."""
     searched = []
+
+    def rank(text, filters, limit=5, chapters=False):
+        searched.append(dict(filters))
+        return [] if "grade" in filters else found
+    monkeypatch.setattr(policy.ncert, "rank", rank)
+    return searched
+
+
+def test_a_new_topic_widens_to_every_class_when_the_class_has_none(world, monkeypatch):
     early = _row("p-add", "1.2 ADDITION", grade=6, book="femh1", score=0.9)
-
-    def rank(text, filters, limit=5, chapters=False):
-        searched.append(dict(filters))
-        return [] if "grade" in filters else [early]
-    monkeypatch.setattr(policy.ncert, "rank", rank)
-    options = policy._topic_options("what is 1 + 1?", {"grade": 10, "subject": "maths"}, st.State())
-    assert searched == [{"grade": 10, "subject": "maths"}, {"subject": "maths"}]
-    assert [o.topic.passage_id for o in options] == ["p-add"]
+    searched = _searches(monkeypatch, [early])
+    s = st.State()
+    _turn(s, "what is 1 + 1?", Plan(intent="explain", move="teach", new_topic=True, source="model"))
+    assert searched == [{"grade": 10, "subject": "science"}, {"subject": "science"}]
+    assert s.topic.passage_id == "p-add"
 
 
-def test_topic_options_do_not_widen_when_the_class_has_a_match(world, monkeypatch):
-    searched = []
+@pytest.mark.parametrize("text, plan", [
+    ("hi", Plan(intent="other", move="teach", source="model")),            # Qwen replies; nothing to look up
+    ("ok", Plan(intent="understood", move="teach", source="model")),
+    ("7", Plan(intent="answer", move="feedback", judgement="correct", source="model")),
+    ("why?", Plan(intent="explain", move="teach", source="model")),        # about the open topic
+    ("hint", Plan(intent="help", move="hint", source="model")),
+])
+def test_no_topic_search_unless_the_planner_asks_for_a_new_topic(world, monkeypatch, text, plan):
+    searched = _searches(monkeypatch, [ETHANE])
+    s = _asked() if plan.intent != "other" else st.State()
+    _turn(s, text, plan)
+    assert searched == []
 
-    def rank(text, filters, limit=5, chapters=False):
-        searched.append(dict(filters))
-        return [BONDS]
-    monkeypatch.setattr(policy.ncert, "rank", rank)
-    assert policy._topic_options("covalent bonds", {"grade": 10, "subject": "science"}, st.State())
+
+def test_the_fallback_rules_search_the_class_but_never_widen(world, monkeypatch):
+    searched = _searches(monkeypatch, [ETHANE])
+    _turn(st.State(), "what is 1 + 1?", Plan(intent="explain", move="teach", source="rules"))
     assert searched == [{"grade": 10, "subject": "science"}]
+
+
+def test_no_wider_search_when_the_class_has_a_match(world, monkeypatch):
+    searched = []
+    monkeypatch.setattr(policy.ncert, "rank", lambda text, filters, limit=5, chapters=False:
+                        searched.append(dict(filters)) or [BONDS])
+    s = st.State()
+    _turn(s, "covalent bonds", Plan(intent="explain", move="teach", new_topic=True, source="model"))
+    assert searched == [{"grade": 10, "subject": "science"}] and s.topic.passage_id == "p-bonds"

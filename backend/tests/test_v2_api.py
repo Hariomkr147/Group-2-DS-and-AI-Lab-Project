@@ -247,3 +247,24 @@ def test_chit_chat_with_no_topic_is_answered_by_qwen(v2, monkeypatch):
 def test_chit_chat_gets_the_topic_menu_when_qwen_is_down(v2, monkeypatch):
     monkeypatch.setattr(socratic, "_hosted", lambda *a, **kw: None)
     assert v2("hello", plan=CHAT_PLAN)["reply"].startswith("Which topic")
+
+
+MENU = ["4.0 CHAPTER INTRO", HEADING, "4.2 VERSATILE NATURE OF CARBON"]
+
+
+def test_the_planner_picks_from_the_menu_it_is_shown(v2, monkeypatch):
+    """A wording code does not read as a pick goes to the planner with the menu; its menu_item opens the topic
+    without a textbook search."""
+    from app.schemas import ChapterTopics
+    from app.services.v2 import planner
+    monkeypatch.setattr(ncert, "catalogue", lambda grade, subject: [
+        ChapterTopics(grade=10, subject="science", book_code="jesc1", chapter=4, title="Carbon", topics=MENU)])
+    monkeypatch.setattr(ncert, "rank", lambda *a, **kw: pytest.fail("searched the textbook"))
+    prompts = []
+    real = planner._prompt
+    monkeypatch.setattr(planner, "_prompt", lambda inp, repair=None: prompts.append(real(inp, repair)) or prompts[-1])
+    v2("menu please", plan={"intent": "switch", "move": "show_menu", "reason": "Menu."}, reply="Sure.")
+    out = v2("hmm, I'd go for the covalent one", reply="Carbon shares electrons.",
+             plan={"intent": "switch", "move": "teach", "menu_item": 2, "reason": "Picked from the menu."})
+    assert '"menu": [{"n": 1' in prompts[-1]
+    assert out["action"] == "explain" and out["resource"]["passage_id"] == "p-bonds"

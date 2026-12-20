@@ -32,7 +32,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from ... import prompts
-from .. import guardrails, llm, trace
+from .. import guardrails, llm, ncert, trace
 from .state import Move, State, Topic
 
 log = logging.getLogger(__name__)
@@ -97,9 +97,9 @@ class PlanInput(BaseModel):
     options: list[Option] = Field(default_factory=list)
     allowed: tuple[str, ...]
     topic_excerpt: str = ""            # text of the open topic, so questions and answer keys are grounded
-    numeric: bool = False              # the message is just a number
     router_intent: str | None = None   # TF-IDF intent, for the rule planner
     router_scope: str | None = None    # TF-IDF scope label (supported, unsupported or uncertain), for `check`
+    menu: list[str] = Field(default_factory=list)   # headings of the numbered topic menu in the tutor's last reply
 
 
 class Plan(BaseModel):
@@ -107,6 +107,8 @@ class Plan(BaseModel):
     move: Move
     option: int | None = None          # 1-based index into PlanInput.options
     to_main: bool = False              # return: straight to the main topic
+    new_topic: bool = False            # teach: a topic that is not open; policy looks it up in the textbook
+    menu_item: int | None = None       # teach: 1-based pick from PlanInput.menu; policy opens it, no search
     judgement: Literal["correct", "partial", "wrong"] | None = None
     misconception: str | None = None
     next_question: str | None = None
@@ -189,6 +191,10 @@ def check(p: Plan, inp: PlanInput) -> Problem | None:
         chosen = inp.options[p.option - 1]
     if p.move == "teach" and chosen is not None and chosen.kind != "topic":
         return _reject("teach needs a topic option")
+    if p.menu_item is not None and not 1 <= p.menu_item <= len(inp.menu):
+        return _reject(f"menu_item {p.menu_item} is not on the menu")
+    if p.menu_item is not None and p.move != "teach":
+        return _reject("menu_item needs move teach")
     # teach with no topic open and no option is not checked: policy teaches a study request without a passage,
     # and lets Qwen answer anything else ("hi", "thanks") with the topic menu as its fallback.
     if p.move == "redirect" and p.intent not in REDIRECT_INTENTS:
@@ -271,7 +277,7 @@ def rules(inp: PlanInput) -> Plan:
 
     if intent in guardrails.ANSWER_REQUEST_INTENTS:
         return move("answer_request", "redirect", "Asked for the answer, so guiding instead.")
-    if state.mode == "asked" and (inp.numeric or intent in ("answer_attempt", "uncertain")):
+    if state.mode == "asked" and intent in ("answer_attempt", "uncertain"):
         return move("answer", "feedback", "Looks like an answer to the question.")
     if intent == "topic_switch":
         if first_topic:
@@ -384,6 +390,8 @@ def _prompt(inp: PlanInput, repair: Attempt | None = None) -> str:
                      "excerpt": o.excerpt[:OPTION_CHARS]} for n, o in enumerate(inp.options, 1)],
         "allowed_moves": list(inp.allowed),
     }
+    if inp.menu:
+        data["menu"] = [{"n": n, "title": ncert.topic_title(h)} for n, h in enumerate(inp.menu, 1)]
     if repair is not None and repair.proposed is not None:
         data["repair"] = {"previous_plan": repair.proposed.model_dump(exclude={"source", "ref"}),
                           "rejected_because": repair.problem, "instruction": REPAIR_NOTE}
@@ -402,15 +410,12 @@ def _public(p: Plan, inp: PlanInput) -> dict:
 def _report_input(inp: PlanInput) -> None:
     """What the planner decides from. No answer key and no prompt: the trace is shown to the learner."""
     s = inp.state
-    topics = sum(o.kind == "topic" for o in inp.options)
-    prerequisites = len(inp.options) - topics
+    prerequisites = sum(o.kind == "prerequisite" for o in inp.options)
     data = {"mode": s.mode, "topic": s.topic.title if s.topic else None, "in_detour": s.in_detour,
             "question_pending": s.asked is not None, "wrong_answers": s.asked.wrong if s.asked else 0,
-            "help_streak": s.help_streak, "numeric": inp.numeric, "router_intent": inp.router_intent,
-            "router_scope": inp.router_scope, "topic_options": topics, "prerequisite_options": prerequisites,
-            "allowed": list(inp.allowed), "history_turns": len(inp.history)}
-    detail = (f"mode: {s.mode}, router: {inp.router_intent or 'none'}/{inp.router_scope or 'none'}, "
-              f"options: {topics} topic, {prerequisites} prerequisite, allowed: {', '.join(inp.allowed)}")
+            "help_streak": s.help_streak, "prerequisite_options": prerequisites, "allowed": list(inp.allowed),
+            "history_turns": len(inp.history)}
+    detail = f"mode: {s.mode}, prerequisites: {prerequisites}, allowed: {', '.join(inp.allowed)}"
     trace.emit("planner_input", "Classifier input", detail, data=data)
 
 

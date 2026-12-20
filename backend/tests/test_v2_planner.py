@@ -203,7 +203,7 @@ def test_parse_reads_fenced_json_and_ignores_a_model_set_source():
 def test_model_judges_wrong_answer_and_prompt_carries_the_answer_key(model):
     fake = model({"intent": "answer", "move": "feedback", "judgement": "wrong",
                   "misconception": "counted the C-C bond twice", "reason": "The count is off by one."})
-    p = planner.plan(_input("8", _asked(), numeric=True))
+    p = planner.plan(_input("8", _asked()))
     assert (p.source, p.move, p.judgement) == ("model", "feedback", "wrong")
     sent = json.loads(fake.prompts[0])
     assert sent["state"]["expected_answer"] == "7" and sent["message"] == "8"
@@ -257,7 +257,7 @@ def test_a_question_without_its_key_is_dropped_but_the_move_kept(model):
 
 def test_model_down_uses_rules(model):
     model(RuntimeError("quota"))
-    p = planner.plan(_input("8", _asked(), numeric=True))
+    p = planner.plan(_input("8", _asked()))
     assert (p.source, p.intent, p.move) == ("rules", "answer", "feedback")
 
 
@@ -273,7 +273,7 @@ def test_trace_never_shows_the_answer_key(model, monkeypatch):
            "next_question": "How many C-H bonds?", "expected_answer": "6"})
     events = []
     monkeypatch.setattr(planner.trace, "emit", lambda *a, **kw: events.append((a, kw)))
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     (args, kw), = [e for e in events if e[0][0] == "planner"]
     assert "7" not in args[2] and kw["data"]["reason"] == "" and "expected_answer" not in kw["data"]
 
@@ -304,7 +304,8 @@ def test_trace_shows_input_model_call_and_a_failed_check(model, monkeypatch):
     planner.plan(_input("let's switch topic", s, router_intent="topic_switch"))
     stages = [e["stage"] for e in events]
     assert stages == ["planner_input", "planner_model", "planner_check", "planner_model", "planner_check", "planner"]
-    assert events[0]["data"]["router_intent"] == "topic_switch"
+    assert events[0]["data"]["mode"] == "teaching" and "router_intent" not in events[0]["data"]
+    assert events[0]["detail"].startswith("mode: teaching, prerequisites: 0, allowed: ")
     assert events[1]["data"]["ok"] and events[1]["data"]["elapsed_ms"] >= 0 and events[3]["data"]["repair"]
     assert not events[2]["data"]["passed"] and "sent back to the model" in events[2]["detail"]
     assert events[4]["title"] == "Classifier check (repair)" and "the rules decide" in events[4]["detail"]
@@ -314,7 +315,7 @@ def test_trace_shows_input_model_call_and_a_failed_check(model, monkeypatch):
 def test_trace_names_the_bad_fields_of_an_unusable_reply(model, monkeypatch):
     model({"intent": "dance", "move": "hint"})
     events = _planner_events(monkeypatch)
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     stages = [e["stage"] for e in events]
     assert "planner_check" not in stages
     (call,) = [e for e in events if e["stage"] == "planner_model"]
@@ -325,11 +326,11 @@ def test_trace_names_the_bad_fields_of_an_unusable_reply(model, monkeypatch):
 def test_trace_reports_a_failed_call_and_the_planner_being_off(model, monkeypatch):
     model(RuntimeError("quota"))
     events = _planner_events(monkeypatch)
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     assert "RuntimeError" in next(e for e in events if e["stage"] == "planner_model")["detail"]
     monkeypatch.setenv(planner.ENV, "templates")
     events.clear()
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     assert next(e for e in events if e["stage"] == "planner_model")["data"]["failure"] == "off"
     assert "rules decided" not in events[-1]["detail"]
 
@@ -338,7 +339,7 @@ def test_debug_events_never_show_the_answer_key(model, monkeypatch):
     model({"intent": "help", "move": "step_back", "reason": "The answer is 7, not 8.",   # no prerequisite: fails
            "next_question": "How many C-H bonds are there in methane?", "expected_answer": "4231"})
     events = _planner_events(monkeypatch)
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     checked = [e for e in events if e["stage"] == "planner_check"]
     assert len(checked) == 2 and not checked[0]["data"]["passed"]
     assert all("expected_answer" not in e["data"]["proposed"] for e in checked)
@@ -382,3 +383,11 @@ def test_teach_with_no_topic_open_is_not_rejected_for_chit_chat(message):
     ("I don't understand valency", {}), ("magnets", {"router_scope": "supported"})])
 def test_a_study_message_is_a_study_request_whatever_its_intent(message, kw):
     assert planner.study_request(planner.Plan(intent="other", move="teach"), _input(message, st.State(), **kw))
+
+
+def test_menu_item_must_be_on_the_menu():
+    inp = _input("the 5th topic", st.State(), menu=["3.1 Zero", "3.2 Integers"])
+    assert planner.check(planner.Plan(intent="switch", move="teach", menu_item=2), inp) is None
+    assert planner.check(planner.Plan(intent="switch", move="teach", menu_item=5), inp).blocking
+    assert planner.check(planner.Plan(intent="switch", move="show_menu", menu_item=1), inp).blocking
+    assert planner.check(planner.Plan(intent="switch", move="teach", menu_item=1), _input("1", st.State())).blocking

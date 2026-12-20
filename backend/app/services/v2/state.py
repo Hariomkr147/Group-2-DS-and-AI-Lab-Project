@@ -67,6 +67,8 @@ class State(BaseModel):
     last_message: str = ""             # the learner message last_reply answered
     last_topic: str = ""               # passage_id of the topic open when last_reply was sent
     offered: Topic | None = None       # a topic matched with middling confidence: "Do you mean ...?" awaits a reply
+    menu: list[str] = Field(default_factory=list)   # headings of the last numbered topic menu shown, kept until a new one
+    menu_chapter: dict | None = None   # the chapter those headings are in
 
     @property
     def in_detour(self) -> bool:
