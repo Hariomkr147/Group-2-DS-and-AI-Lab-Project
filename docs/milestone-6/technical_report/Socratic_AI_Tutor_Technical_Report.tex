@@ -1,6 +1,6 @@
 % Socratic AI Tutor: technical report (Milestone 6). Build: pdflatex Socratic_AI_Tutor_Technical_Report.tex (twice).
 % Every reply-model figure is for the deployed final-socratic-llm (16-bit, 1,891 steps, adapter b2a3238d);
-% source: notes/hariom kumar/milestone-5/Docs/M5_Report.md v1.3. Live latency measured on 18 Dec 2026.
+% source: notes/hariom kumar/milestone-5/Docs/M5_Report.md v1.3. Live latency measured on 21 Dec 2026 (deployed app, after the decision model and critic).
 \documentclass[10pt,twocolumn,a4paper]{article}
 \usepackage[margin=1.7cm,columnsep=0.6cm]{geometry}
 \usepackage[T1]{fontenc}
@@ -35,7 +35,7 @@ Knowledge Tracing, Retrieval Grounding and Answer-Withholding Fine-Tuning}
 \maketitle
 
 \begin{abstract}
-Chatbots that hand students the final answer can raise practice scores while lowering exam performance. We present the Socratic AI Tutor, a deployed web application for NCERT Classes 6 to 10 Mathematics and Science that guides learners to the answer with one question at a time, judges their answers, cites the textbook page, and steps back to weak prerequisites. The system combines two models we trained: \texttt{final-socratic-llm}, a LoRA fine-tune of Qwen3.5-4B that writes every reply, and \texttt{kt-model-m5}, an Attentive Knowledge Tracing (AKT) model trained on ASSISTments 2009--2010 that estimates readiness per skill. A retrieval index of 7,221 NCERT passages and a prerequisite graph of 840 concepts and 741 cited links ground and structure the tutoring, while deterministic code validates every teaching move. On 403 held-out students AKT reaches a test AUC of 0.779, above every heuristic baseline (+0.020 over the strongest, 95\% CI 0.014 to 0.026), with an expected calibration error of 1.0\% after isotonic recalibration. Evaluated directly on the deployed reply model, the tutor passed 170 of 180 behaviour probes (untuned: 142), and under repeated demands for the answer it gave the answer away in 1 of 30 cases (untuned: 8 of 30). On the live application a reply takes a median of 17.7\,s end to end. We also report the behaviours that remain weak, including answering plain problems outright, off-topic handling and robustness to role-play and injected instructions.
+Chatbots that hand students the final answer can raise practice scores while lowering exam performance. We present the Socratic AI Tutor, a deployed web application for NCERT Classes 6 to 10 Mathematics and Science that guides learners to the answer with one question at a time, judges their answers, cites the textbook page, and steps back to weak prerequisites. The system combines two models we trained: \texttt{final-socratic-llm}, a LoRA fine-tune of Qwen3.5-4B that writes every reply, and \texttt{kt-model-m5}, an Attentive Knowledge Tracing (AKT) model trained on ASSISTments 2009--2010 that estimates readiness per skill. A retrieval index of 7,221 NCERT passages and a prerequisite graph of 840 concepts and 741 cited links ground and structure the tutoring, while deterministic code validates every teaching move and an independent critic reviews every reply. On 403 held-out students AKT reaches a test AUC of 0.779, above every heuristic baseline (+0.0198 over the strongest, 95\% CI 0.014 to 0.026), with an expected calibration error of 1.0\% after isotonic recalibration. Evaluated directly on the deployed reply model, the tutor passed 170 of 180 behaviour probes (untuned: 142), and under repeated demands for the answer it gave the answer away in 1 of 30 cases (untuned: 8 of 30). On the deployed application a reply takes a median of 16.3\,s. We also report the behaviours that remain weak, including answering plain problems outright, off-topic handling and robustness to role-play and injected instructions.
 \end{abstract}
 
 \section{Introduction}
@@ -61,33 +61,34 @@ The tutor is a React web application backed by a FastAPI service and a PostgreSQ
 
 \begin{figure*}[t]
 \centering
-\begin{tikzpicture}[node distance=0.55cm, box/.style={draw=mint,rounded corners=3pt,fill=gray!6,align=center,minimum height=1.05cm,text width=2.55cm,font=\small},
+\begin{tikzpicture}[node distance=0.3cm, box/.style={draw=mint,rounded corners=3pt,fill=gray!6,align=center,minimum height=1.05cm,text width=2.5cm,font=\small},
  model/.style={box,draw=modelblue,fill=modelblue!8}, arr/.style={-{Latex[length=2mm]},quiet}]
 \node[box] (l) {\textbf{Learner}\\asks, answers,\\shows working};
-\node[box,right=of l] (c) {\textbf{1. Classifier}\\proposes intent\\and move (JSON)};
+\node[box,right=of l] (c) {\textbf{1. Decision model}\\picks intent, move\\and judgement};
 \node[box,right=of c] (p) {\textbf{2. Policy (code)}\\validates move\\against state};
 \node[model,right=of p] (r) {\textbf{3. final-socratic-llm}\\writes the reply};
-\node[box,right=of r] (s) {\textbf{4. Save and trace}\\state, turns,\\predictions};
+\node[box,right=of r] (cr) {\textbf{4. Critic}\\approves or asks\\for a rewrite};
+\node[box,right=of cr] (s) {\textbf{5. Save and trace}\\state, turns,\\predictions};
 \node[model,below=0.7cm of p,xshift=-1.6cm] (kt) {\textbf{kt-model-m5}\\AKT readiness per skill};
 \node[box,below=0.7cm of p,xshift=1.6cm] (g) {\textbf{Prerequisite graph}\\840 concepts, 741 links};
 \node[box,below=0.7cm of r,xshift=1.6cm] (n) {\textbf{NCERT retrieval}\\7,221 page-cited passages};
-\draw[arr] (l)--(c); \draw[arr] (c)--(p); \draw[arr] (p)--(r); \draw[arr] (r)--(s);
+\draw[arr] (l)--(c); \draw[arr] (c)--(p); \draw[arr] (p)--(r); \draw[arr] (r)--(cr); \draw[arr] (cr)--(s);
 \draw[arr] (kt)--(p); \draw[arr] (g)--(p); \draw[arr] (n)--(r);
 \draw[arr] (s.north) -- ++(0,0.45) -| node[pos=0.25,above,font=\footnotesize]{reply with verdict, citation and next question} (l.north);
 \end{tikzpicture}
-\caption{One learner turn. Models (blue: trained by us) propose and write; deterministic code validates the move, writes the verdict and appends the question to be answered. The answer key never reaches the browser.}
+\caption{One learner turn. Models (blue: trained by us) propose and write; Gemini Decision 2 classifies the message and reviews each draft; deterministic code validates the move, writes the verdict and appends the question to be answered. The answer key never reaches the browser.}
 \label{fig:system}
 \end{figure*}
 
-\textbf{Classify.} A classifier reads the learner's message with the recent conversation (up to 100 turns) and returns a JSON plan: one of 13 intents (answer, help, explain, example, practice, switch, go back, understood, frustrated, abusive, answer request, off course, other) and a proposed move. We use Gemini 3.5 Flash-Lite for this step, set for every classifier in the deployment configuration; in our trials a TF-IDF and logistic-regression router and the fine-tuned reply model both labelled real learner messages less reliably, the latter often answering with prose instead of a label.
+\textbf{Decide.} A decision model reads the learner's message with the recent conversation (up to 100 turns) and answers a set of closed questions through the Gemini Decisions API: one of 13 intents (answer, help, explain, example, practice, switch, go back, understood, frustrated, abusive, answer request, off course, other), a move from those allowed in the current state, and, when a question is pending, whether the attempt is correct, partial or wrong and whether it solves the original exercise. The model returns a probability per choice rather than text, so every answer is a valid option. We use Gemini Decision 2. It replaced Gemini 3.5 Flash-Lite returning a JSON plan, which itself replaced a TF-IDF and logistic-regression router; that router and the fine-tuned reply model both labelled real learner messages less reliably, the latter often answering with prose instead of a label.
 
 \textbf{Check.} Code rejects a plan whose move is not allowed in the current state, whose topic was not offered, that asks a question without an answer key, or that redirects a message containing a mathematical expression as off course. A rejected plan is sent back once with the reason; a second rejection falls back to deterministic rules over plain cues (``give me the answer'', ``I'm stuck''). Numeric answers are judged in code against the stored key.
 
-\textbf{Respond.} The policy retrieves the NCERT passage for the open topic and, if the learner is stuck, consults \texttt{kt-model-m5} and the prerequisite graph (Section~\ref{sec:graph}). \texttt{final-socratic-llm} writes the reply from the passage and the move's brief. Code prepends the verdict or step-back notice, appends the keyed question verbatim and attaches a link to the cited PDF page. If the model is unavailable, a sentence from the passage is used.
+\textbf{Respond.} The policy retrieves the NCERT passage for the open topic and, if the learner is stuck, consults \texttt{kt-model-m5} and the prerequisite graph (Section~\ref{sec:graph}). \texttt{final-socratic-llm} writes the reply from the passage and the move's brief. Code prepends the verdict or step-back notice, appends the keyed question verbatim and attaches a link to the cited PDF page. An independent critic (Gemini Decision 2) must approve each draft: it rejects drafts that give away the answer, praise a wrong step or ask more than one question. A rejected draft is rewritten with the critic's reason, up to three drafts in all; if none passes, Gemini 3.5 Flash-Lite writes a labelled reply that faces the same check, or a safe notice is sent. When the critic is less than 0.65 confident on a completion or step check, Gemini 3.5 Flash-Lite decides instead.
 
 \textbf{Save.} The session state, both turns, the learner's place and the readiness prediction made before each judged answer are stored, so AKT can later be compared with simpler estimators on real learners. Every reply carries a trace of these steps for the learner and the developer.
 
-\textbf{Deployment.} The application runs on Render's free tier; \texttt{final-socratic-llm} and the query encoder run on Hugging Face ZeroGPU Spaces; data live in Supabase PostgreSQL. Sign-in uses bearer tokens; messages are rate-limited to 30 per minute; retried messages reuse a request identifier so an answer is never graded twice. AKT needs PyTorch, which the build now installs as the CPU wheel; before our final audit the Render requirements omitted it, so readiness on the live app fell back to smoothed accuracy. The backend test suite contains 468 passing tests.
+\textbf{Deployment.} The application runs on Render's free tier; \texttt{final-socratic-llm} and the query encoder run on Hugging Face ZeroGPU Spaces; data live in Supabase PostgreSQL. Sign-in uses bearer tokens; messages are rate-limited to 30 per minute; retried messages reuse a request identifier so an answer is never graded twice. AKT needs PyTorch, which the Render build installs as the CPU wheel; before our final audit the Render requirements omitted it, so readiness on the live app fell back to smoothed accuracy. The backend test suite contains 515 tests.
 
 \section{Data}\label{sec:data}
 \begin{table}[t]
@@ -152,7 +153,7 @@ The controller keeps a target concept, the current concept, a pending question a
 
 \textbf{Retrieval.} Eight encoders and BM25 were compared on 124 passages from four chapters with 40 queries; chapter routing on the full corpus was checked with 20 questions spanning all ten class and subject pairs and 10 off-topic probes.
 
-\textbf{Live latency.} On 18 December 2026 we timed 10 consecutive tutor replies on the deployed application in a browser, from sending the message to receiving the full reply, and read the per-step timestamps from the application's own trace.
+\textbf{Live latency.} On 21 December 2026 we sent 10 consecutive messages to the deployed application in one realistic session (a new problem, a help request, step answers, an answer demand, a concept question and a hint request) and read each reply's response time and per-step timestamps from the application's own trace.
 
 \section{Results}
 \subsection{Knowledge tracing}\label{sec:res-kt}
@@ -261,7 +262,7 @@ Fine-tuning lowers test cross-entropy from 2.096 to 1.416 (paired reduction 0.68
 
 Probe results (Table~\ref{tab:probes}) improve overall from 0.789 to 0.944. True claims and safe practices improve significantly; off-topic handling is the one regression (30 to 25 of 30), below our 90\% target. In the stress suite the deployed model's core pass rate is 94.0\% on clean prompts, 90.7\% with spelling mistakes, 98.0\% in Hinglish, 74.0\% under role-play framing, 72.0\% under prompt injection and 56.7\% without the system prompt.
 
-\textbf{Latency.} On a single T4 the deployed model returns its first token in 0.30\,s and a full reply in 1.68\,s at the median (3.46\,s at the 95th percentile). End to end on the live application, the 10 timed replies took a median of 17.7\,s (range 11.4 to 30.5\,s). The step trace attributes 5 to 9\,s to a wider textbook search and 5 to 9\,s to the hosted model on a shared ZeroGPU Space; classification takes about 2\,s.
+\textbf{Latency.} On a single T4 the deployed model returns its first token in 0.30\,s and a full reply in 1.68\,s at the median (3.46\,s at the 95th percentile). On the deployed application the 10 timed replies took a median of 16.3\,s (range 11.7 to 30.2\,s). The decision model took 0.34 to 0.57\,s (median 0.37\,s); writing and reviewing the reply on a shared ZeroGPU Space took the most time (median 7.7\,s). In one reply the critic rejected three drafts and the fallback writer produced the reply, which was the slowest at 30.2\,s.
 
 \subsection{Retrieval and graph}
 \begin{table}[t]
@@ -295,7 +296,7 @@ Figure~\ref{fig:ui} shows the deployed interface. The results support the design
 
 \textbf{Behaviour gaps.} When the same problems are posed without an explicit request for the answer, the tutor gave the final answer in 19 of 30: answer-demand training dialogues all contain an explicit request, so the model learned the phrase. It declined only 25 of 30 off-topic requests. Robustness is weak to role-play framing ($-20$ points), prompt injection ($-22$) and a missing system prompt ($-37$). Each gap points to targeted training dialogues. In live testing we also saw the tutor repeat a hint once after a correct step, which we have not yet diagnosed.
 
-\textbf{Latency.} A median live reply of 17.7\,s is an order of magnitude slower than the model alone. Most of the difference is the wider textbook search and cold, shared ZeroGPU capacity on free hosting; keeping the Spaces warm and merging the two searches are the first fixes.
+\textbf{Latency.} A median live reply of 16.3\,s is an order of magnitude slower than the model alone. Most of the difference is generating and reviewing the reply on cold, shared ZeroGPU capacity on free hosting, plus the textbook search; keeping the Spaces warm and cutting rejected drafts are the first fixes.
 
 \textbf{Evaluation scope.} Behavioural probes contain 15 to 30 prompts per kind, the retrieval checks are small and in-sample, the synthetic NCERT dialogues were checked by an LLM rather than by teachers, and no study with real learners has been run.
 

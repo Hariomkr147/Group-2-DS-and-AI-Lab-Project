@@ -26,7 +26,7 @@ jobs:
       - run: uv run pytest -q
 
   frontend:
-    name: Frontend build
+    name: Frontend build and browser tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -40,10 +40,20 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
-      # Browser tests are disabled for now. To re-enable, uncomment these three steps.
-      # - uses: astral-sh/setup-uv@v5
-      # - run: npx playwright install --with-deps chromium --only-shell
-      # - run: uv run --project ../backend --locked npm test
+      # Browser tests: Playwright starts the backend (tests/server.py) in the backend's uv environment,
+      # which serves the dist/ built above.
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: uv run --project ../backend --locked npm test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: frontend/test-results/
+          retention-days: 7
 
   secrets:
     name: No committed secrets

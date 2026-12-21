@@ -1,4 +1,4 @@
-"""v2 comparison questions ("A vs B"): one search per side, offered to the planner as one topic with both sides."""
+"""v2 comparison questions ("A vs B"): one search per side, taught as one topic with both sides."""
 import json
 
 import pytest
@@ -63,15 +63,13 @@ def v2(ncert_client, monkeypatch):
     return seen
 
 
-TEACH = {"intent": "explain", "move": "teach", "option": 1, "reason": "Asked to compare two topics."}
+TEACH = {"intent": "explain", "move": "teach", "new_topic": True, "reason": "Asked to compare two topics."}
 
 
-def test_the_planner_is_offered_both_sides_as_one_topic(v2):
+def test_a_new_comparison_topic_is_taught_with_both_sides(v2):
     reply = v2["send"](QUESTION, TEACH)
+    assert v2["prompts"][0]["options"] == []                # searched only after the planner asked for a new topic
     assert v2["queries"][:2] == ["sea breeze", "land breeze"]
-    first = v2["prompts"][0]["options"][0]
-    assert first["title"] == "Sea breeze and Land breeze" and first["kind"] == "topic"
-    assert "Sea breeze:" in first["excerpt"] and "Land breeze:" in first["excerpt"]
     assert reply["action"] == "explain" and reply["resource"]["passage_id"] == "p-sea"
     assert "cool air from the sea" in v2["evidence"][-1] and "air from the land" in v2["evidence"][-1]
     assert "This is a comparison" in v2["contexts"][-1]
@@ -83,11 +81,10 @@ def test_a_hint_on_the_comparison_keeps_both_sides(v2):
     assert "cool air from the sea" in v2["evidence"][-1] and "air from the land" in v2["evidence"][-1]
 
 
-def test_a_weak_side_offers_only_the_ordinary_options(v2):
+def test_a_weak_side_teaches_only_the_ordinary_match(v2):
     v2["score"] = 0.5                                    # below what band() opens in a known class
-    v2["send"](QUESTION, TEACH)
-    titles = [o["title"] for o in v2["prompts"][0]["options"]]
-    assert titles == ["Sea breeze"]
+    reply = v2["send"](QUESTION, TEACH)
+    assert reply["resource"]["passage_id"] == "p-sea"
     assert "air from the land" not in v2["evidence"][-1]
 
 

@@ -77,20 +77,18 @@ def test_ethane_chat_through_v2(v2):
                topic_heading=HEADING, new_topic=True)
     assert first["action"] == "explain" and first["resource"]["passage_id"] == "p-bonds"
 
+    # Tracked exercises bypass the writer, so no mock writer replies should be queued for them.
     ask = v2("explain ethane", plan={"intent": "explain", "move": "teach", "reason": "Asked about ethane.",
                                      "next_question": "How many covalent bonds are in ethane?",
-                                     "expected_answer": "7"},
-             reply="Ethane has two carbons and six hydrogens. What do you think?")
-    assert ask["reply"].endswith("How many covalent bonds are in ethane?")
+                                     "expected_answer": "7"})
+    assert ask["reply"] == "How many covalent bonds are in ethane?"
 
-    # The planner wrongly says "correct"; the numbers are compared in code.
-    wrong = v2("8", plan={"intent": "answer", "move": "feedback", "judgement": "correct", "reason": "x"},
-               reply="You're on the right track! Count the bond between the two carbons once.")
+    # The planner wrongly says "correct". The numbers are compared in code.
+    wrong = v2("8", plan={"intent": "answer", "move": "feedback", "judgement": "correct", "reason": "x"})
     assert wrong["action"] == "hint" and wrong["reply"].startswith("Not quite yet.")
-    assert "right track" not in wrong["reply"]
+    assert "right track" not in wrong["reply"] and "7" not in wrong["reply"]
 
-    right = v2("7", plan={"intent": "answer", "move": "feedback", "judgement": "correct", "reason": "x"},
-               reply="Six C-H bonds and one C-C bond.")
+    right = v2("7", plan={"intent": "answer", "move": "feedback", "judgement": "correct", "reason": "x"})
     assert right["action"] == "done" and right["reply"].startswith("Yes, that's right.")
 
     menu = v2("let's switch to another topic", plan={"intent": "switch", "move": "show_menu", "reason": "x"},
@@ -224,3 +222,47 @@ def test_unsourced_reply_that_states_the_result_or_only_asks_gets_the_fixed_repl
     monkeypatch.setattr(socratic, "_hosted", lambda *a, **kw: draft)        # None: the model is down
     out = v2("what is 1 + 1?", plan=UNSOURCED_PLAN)
     assert out["reply"] == policy.UNSOURCED_FALLBACK
+
+
+CHAT_PLAN = {"intent": "other", "move": "teach", "reason": "A greeting."}
+
+
+def test_chit_chat_with_no_topic_is_answered_by_qwen(v2, monkeypatch):
+    sent = []
+
+    def hosted(text, context, evidence, mode, system=None):
+        sent.append((context, evidence, system))
+        return "Hello! Ask me anything from your chapter, or pick a topic to start."
+    monkeypatch.setattr(socratic, "_hosted", hosted)
+    out = v2("hello", plan=CHAT_PLAN)
+    assert out["reply"] == "Hello! Ask me anything from your chapter, or pick a topic to start."
+    assert out["action"] == "ask" and out["resource"] is None
+    context, evidence, system = sent[-1]
+    assert context.startswith("Topic: none open") and "No topic is open yet" in evidence
+    assert "invite them to ask a question or pick a topic" in system
+
+
+def test_chit_chat_gets_the_topic_menu_when_qwen_is_down(v2, monkeypatch):
+    monkeypatch.setattr(socratic, "_hosted", lambda *a, **kw: None)
+    assert v2("hello", plan=CHAT_PLAN)["reply"].startswith("Which topic")
+
+
+MENU = ["4.0 CHAPTER INTRO", HEADING, "4.2 VERSATILE NATURE OF CARBON"]
+
+
+def test_the_planner_picks_from_the_menu_it_is_shown(v2, monkeypatch):
+    """A wording code does not read as a pick goes to the planner with the menu; its menu_item opens the topic
+    without a textbook search."""
+    from app.schemas import ChapterTopics
+    from app.services.v2 import planner
+    monkeypatch.setattr(ncert, "catalogue", lambda grade, subject: [
+        ChapterTopics(grade=10, subject="science", book_code="jesc1", chapter=4, title="Carbon", topics=MENU)])
+    monkeypatch.setattr(ncert, "rank", lambda *a, **kw: pytest.fail("searched the textbook"))
+    prompts = []
+    real = planner._prompt
+    monkeypatch.setattr(planner, "_prompt", lambda inp, repair=None: prompts.append(real(inp, repair)) or prompts[-1])
+    v2("menu please", plan={"intent": "switch", "move": "show_menu", "reason": "Menu."}, reply="Sure.")
+    out = v2("hmm, I'd go for the covalent one", reply="Carbon shares electrons.",
+             plan={"intent": "switch", "move": "teach", "menu_item": 2, "reason": "Picked from the menu."})
+    assert '"menu": [{"n": 1' in prompts[-1]
+    assert out["action"] == "explain" and out["resource"]["passage_id"] == "p-bonds"

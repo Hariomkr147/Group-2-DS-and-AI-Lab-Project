@@ -12,13 +12,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import CourseRow, SessionLocal, SessionRow, TurnDetailRow, TurnRow, TurnStepRow, get_db
-from ..schemas import MessageIn, SessionCreate, SessionInfo, TutorReply, Turn
+from ..schemas import Latency, MessageIn, SessionCreate, SessionInfo, TutorReply, Turn
 from ..security import current_user, limit_messages
 from ..services import course_store, ncert, trace, tutor
 from ..services.v2 import tutor as tutor_v2
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 log = logging.getLogger(__name__)
+latency_log = logging.getLogger("app.latency")
 
 
 def _get(db: Session, session_id: str, *, for_update: bool = False) -> SessionRow:
@@ -116,6 +117,9 @@ def _run_turn(db: Session, session_id: str, body: MessageIn, user: str,
     reply = handle(db, session, body.text, body.new_topic, body.concept_id, topic_heading=body.topic_heading,
                    topic_chapter=body.topic_chapter.model_dump() if body.topic_chapter else None,
                    graph_concept=body.graph_concept, resume=body.resume)
+    measured = trace.latency()
+    reply.latency = Latency.model_validate(measured) if measured else None
+    _log_latency(session_id, reply)
     try:
         db.flush()
         turn_id = db.scalars(select(TurnRow.id).where(TurnRow.session_id == session_id)
@@ -132,6 +136,14 @@ def _run_turn(db: Session, session_id: str, body: MessageIn, user: str,
             raise
         return _replay(existing, message), None
     return reply, db.info.pop(tutor.PENDING_JUDGEMENTS, None)
+
+
+def _log_latency(session_id: str, reply: TutorReply) -> None:
+    if reply.latency is None:
+        return
+    calls = ", ".join(f"{c.service} {c.ms}ms" for c in reply.latency.calls) or "none"
+    latency_log.info("turn %s %s %dms (external %dms: %s)", session_id[:8], reply.action.value,
+                     reply.latency.total_ms, reply.latency.external_ms, calls)
 
 
 def _sse(event: str, data: dict) -> str:

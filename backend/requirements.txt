@@ -8,6 +8,3 @@ pydantic>=2.7.0
 python-dotenv>=1.0.0
 google-genai>=3.3.0
 scikit-learn==1.9.0
-# AKT (KT_MODEL=akt) needs PyTorch. The CPU-only wheel keeps the Render build small; without it AKT falls back to answer share.
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.11.0+cpu

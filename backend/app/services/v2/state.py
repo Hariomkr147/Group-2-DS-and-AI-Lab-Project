@@ -55,18 +55,39 @@ class Asked(BaseModel):
     question: str
     expected_answer: str
     wrong: int = 0                     # wrong answers to this question so far
+    hints: int = 0
+
+
+class Exercise(BaseModel):
+    question: str
+    final_answer: str | None = None    # private, only computed when the problem is supported
+    completed: bool = False
+    awaiting_final: bool = False
+    verification_pending: bool = False
+    guided_question: str | None = None  # actual Qwen question, independently graded without a guessed key
+    solved_questions: list[str] = Field(default_factory=list)
+    hint_level: int = 1
+    failed_attempts: int = 0
 
 
 class State(BaseModel):
     mode: Mode = "choosing"
     topic: Topic | None = None
     asked: Asked | None = None
+    exercise: Exercise | None = None
+    last_solved: Asked | None = None
+    concept_question: str | None = None
+    concept_attempts: int = 0
+    retry: Asked | None = None         # saved check while practising a smaller skill
+    retry_depth: int = 0               # distinguishes local practice from a graph detour
     stack: list[Topic] = Field(default_factory=list)   # topics to return to, the main topic first
     help_streak: int = 0               # help requests in a row on this topic
     last_reply: str = ""
     last_message: str = ""             # the learner message last_reply answered
     last_topic: str = ""               # passage_id of the topic open when last_reply was sent
     offered: Topic | None = None       # a topic matched with middling confidence: "Do you mean ...?" awaits a reply
+    menu: list[str] = Field(default_factory=list)   # headings of the last numbered topic menu shown, kept until a new one
+    menu_chapter: dict | None = None   # the chapter those headings are in
 
     @property
     def in_detour(self) -> bool:
@@ -79,20 +100,41 @@ class State(BaseModel):
     # Transitions. Each one leaves the state consistent, so callers never set fields by hand.
     def open_topic(self, topic: Topic) -> None:
         """A new topic chosen by the learner: no detour to return from."""
+        self.retry, self.retry_depth = None, 0
+        self.exercise, self.last_solved = None, None
+        self.concept_question, self.concept_attempts = None, 0
+        self.menu, self.menu_chapter = [], None
         self.topic, self.asked, self.stack, self.help_streak, self.mode = topic, None, [], 0, "teaching"
 
     def ask(self, question: str, expected_answer: str) -> None:
-        if self.topic is None:
-            raise ValueError("cannot ask a question with no topic open")
+        if self.topic is None and self.exercise is None:
+            raise ValueError("a graded question needs a topic or an active exercise")
         self.asked, self.mode = Asked(question=question, expected_answer=expected_answer), "asked"
+        if self.exercise:
+            self.exercise.guided_question = None
 
     def answered(self, correct: bool) -> None:
         if self.asked is None:
             return
         if correct:
-            self.asked, self.mode = None, "teaching"
+            self.last_solved = self.asked
+            self.asked, self.mode = None, "teaching" if self.topic else "choosing"
         else:
             self.asked.wrong += 1
+
+    def finish_exercise(self) -> None:
+        """Completing the original problem cancels any pending prerequisite or intermediate check."""
+        if self.stack:
+            self.go_back(to_main=True)
+        self.asked, self.retry, self.retry_depth = None, None, 0
+        self.help_streak = 0
+        self.concept_question, self.concept_attempts = None, 0
+        self.mode = "teaching" if self.topic else "choosing"
+        if self.exercise:
+            self.exercise.completed = True
+            self.exercise.awaiting_final = False
+            self.exercise.verification_pending = False
+            self.exercise.guided_question = None
 
     def step_back(self, prerequisite: Topic) -> None:
         if self.topic is None:
@@ -117,7 +159,7 @@ def allowed_moves(state: State, *, has_prerequisites: bool = False) -> tuple[str
         moves += ["hint", "ask"]
         if has_prerequisites:
             moves.append("step_back")
-    if state.mode == "asked":
+    if state.mode == "asked" or state.concept_question or (state.exercise and not state.exercise.completed):
         moves.append("feedback")
     if state.in_detour:
         moves.append("return")

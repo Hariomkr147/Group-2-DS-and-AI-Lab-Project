@@ -12,7 +12,7 @@ We built an online tutor for NCERT Maths and Science, Classes 6 to 10, that help
 | What it does | Guides the student to the answer with questions, checks their work and goes back to earlier ideas when they are stuck |
 | Answer giveaways | 1 in 30 tests where a student demanded the answer, and 1 in 30 after they insisted again (the untrained model gave in 6 and 8 times) |
 | Textbook coverage | 130 chapters, 3,066 pages, 7,221 searchable passages, each linked to its page |
-| Reply time | About 18 seconds per reply on the live app (middle value of 10 timed replies; range 11 to 31 seconds) |
+| Reply time | About 16 seconds per reply on the live app (middle value of 10 timed replies; range 12 to 30 seconds) |
 | Where to try it | [socratic-ai-tutor-z2s0.onrender.com](https://socratic-ai-tutor-z2s0.onrender.com/) (sign-in details from the team) |
 
 ## The problem
@@ -52,12 +52,13 @@ The screen has three parts. Chapter topics sit on the left. The conversation is 
 
 ## How it works
 
-Each message the student sends goes through four steps. On the free servers we use, a reply takes about 18 seconds:
+Each message the student sends goes through five steps. On the free servers we use, a reply takes about 16 seconds:
 
-1. **Understand the message.** A reader works out what the student wants (to answer, get a hint, understand an idea, or something off-topic) and suggests the next teaching move. This step uses Google's Gemini service (Gemini 3.5 Flash-Lite). In our trials, a simple word-pattern classifier and our own tutor model both misread too many real student messages, so we chose Gemini for this step.
+1. **Understand the message.** A reader works out what the student wants (to answer, get a hint, understand an idea, or something off-topic) and suggests the next teaching move. This step uses Google's Gemini Decision 2, which picks from fixed lists of choices instead of writing text, so its answer is always one the tutor allows. It takes under half a second. In our trials, a simple word-pattern classifier and our own tutor model both misread too many real student messages, so we chose Gemini for this step.
 2. **Check the move.** Fixed rules decide whether the student is stuck enough to go back to an earlier idea, and which earlier idea is weakest. Because rules make these decisions, the tutor behaves predictably.
 3. **Find the textbook passage.** The search finds the matching passage in the NCERT books and its page number.
 4. **Write the reply.** Our own trained language model writes a short reply in a tutor's voice. The code then adds the verdict on the student's answer and the exact question to answer next, and the reply goes out with the page link. The answer key never reaches the browser.
+5. **Review the reply.** A separate checker (Gemini Decision 2 again) reads the reply before it is sent and rejects it if it gives the answer away, praises a wrong step or asks more than one question. Our model may then rewrite it twice; if it still fails, a backup model (Gemini 3.5 Flash-Lite) writes a reply that goes through the same check.
 
 Two models we trained do the learning-related work, and both are public:
 
@@ -83,7 +84,7 @@ We tested on material the models never saw during training and compared the trai
 
 **Textbook search.** For all 20 test questions, across every class and subject, the right chapter was among the top five results. All 10 clearly off-topic questions we tried, such as ones about sport, the weather or recipes, were turned away.
 
-**The app.** It runs online, and 468 automatic checks on its code pass.
+**The app.** It runs online, and its code has 515 automatic checks.
 
 ## What it cannot do yet
 
@@ -92,7 +93,7 @@ Testing also showed where the tutor falls short:
 - When a student asks for the answer, the tutor holds it back. When the same maths problem is typed without that request, it gave the final answer 19 times in 30. It learned to react to words like "just tell me" more than to the situation.
 - It turned away 25 of 30 off-topic requests. In one of the other five it suggested ways to gain YouTube followers instead of returning to schoolwork.
 - When a request is framed as a game or role-play, or tries to override its instructions, it passes about three checks in four instead of more than nine in ten.
-- Replies take about 18 seconds on the free servers we use. The model itself needs under 2 seconds on a dedicated graphics card; most of the wait is the textbook search and the shared server.
+- Replies take about 16 seconds on the free servers we use. The model itself needs under 2 seconds on a dedicated graphics card; most of the wait is writing and checking the reply on the shared server.
 - It passed 98% of the Hinglish (a mix of Hindi and English) questions we wrote, but these were our own wording, not how students really type.
 - The learner model learned from US maths data, so for science and many NCERT topics the app uses a simpler count of right and wrong answers.
 - Everyone signs in with one shared account, so progress is shared too.

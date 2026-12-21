@@ -18,6 +18,12 @@ with TemporaryDirectory() as directory:
         STEP_FINDER_PROVIDER="none",
         NCERT_ENABLED="1",
         NCERT_MODEL_URL="",
+        # Same tutor as production (render.yaml). Set here so the run does not depend on a local backend/.env.
+        TUTOR_VERSION="v2",
+        # No model endpoints or keys: a local run behaves like CI and never calls a real service. These are set
+        # empty, not removed, because the app's load_dotenv would fill removed ones back in from backend/.env.
+        QWEN_URL="", QWEN_API_KEY="", GEMINI_API_KEY="", NCERT_EMBEDDING_URL="", NCERT_EMBEDDING_API_KEY="",
+        NCERT_MODEL_API_KEY="", KT_MODEL="",
     )
     from app.main import app
     from app.services import ncert

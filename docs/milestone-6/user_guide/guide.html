@@ -103,7 +103,7 @@ td code,kbd{font-family:Figtree,sans-serif;background:var(--paper);border:1px so
     <ul><li>A computer, tablet or phone with a new browser: Chrome, Edge, Firefox or Safari.</li><li>A username and password from the project team. For now, everyone shares one project account.</li></ul>
     <ul><li>The app's address: socratic-ai-tutor-z2s0.onrender.com</li><li>Your NCERT textbook, so you can open the pages the tutor points to.</li></ul>
   </div>
-  <div class="note"><span class="k">BE PATIENT</span><span>The app runs on free hosting. If nobody used it for a while, the first page may take up to a minute to load while the server wakes up. After that, a reply usually takes 10 to 30 seconds: about 18 seconds in our test on 18 December 2026. The tutor shows each step it is working on while you wait.</span></div>
+  <div class="note"><span class="k">BE PATIENT</span><span>The app runs on free hosting. If nobody used it for a while, the first page may take up to a minute to load while the server wakes up. After that, a reply usually takes 10 to 30 seconds: about 16 seconds in our test on 21 December 2026. The tutor shows each step it is working on while you wait.</span></div>
 </section>
 
 <section>
@@ -210,7 +210,7 @@ td code,kbd{font-family:Figtree,sans-serif;background:var(--paper);border:1px so
   <h2><span class="n">10</span>If something goes wrong</h2>
   <table><tr><th>YOU SEE</th><th>WHY</th><th>WHAT TO DO</th></tr>
   <tr><td>The page or first reply is very slow</td><td>The free server or AI model is waking up</td><td>Wait a minute, then reload</td></tr>
-  <tr><td>Each reply takes 10 to 30 seconds</td><td>Normal on our free hosting: the tutor searches the textbook and our model writes the reply</td><td>Wait; the steps on screen show it is working</td></tr>
+  <tr><td>Each reply takes 10 to 30 seconds</td><td>Normal on our free hosting: the tutor searches the textbook, our model writes the reply and a checker reviews it</td><td>Wait; the steps on screen show it is working</td></tr>
   <tr><td>“Couldn't check your sign-in”</td><td>The server couldn't be reached</td><td>Select <span class="ui">Try again</span> or <span class="ui">Use a different sign-in</span></td></tr>
   <tr><td>Sign-in refused</td><td>Wrong username or password, or too many tries (10 a minute)</td><td>Check the details with the project team. Wait a minute, then retry</td></tr>
   <tr><td>Signed out suddenly</td><td>Your sign-in expired (after 8 hours)</td><td>Sign in again. Your chats are saved</td></tr>
@@ -230,6 +230,6 @@ td code,kbd{font-family:Figtree,sans-serif;background:var(--paper);border:1px so
   <p><b>What it covers.</b> NCERT Maths and Science, Classes 6 to 10, in English. It politely says no to most questions outside school subjects.</p>
   <p><b>No final answers.</b> Use it to practise thinking, not to finish homework. In our tests it held back the answer in 29 of 30 cases where a student kept asking for it.</p>
   <p><b>Keep it private.</b> Everyone on the shared account sees the same chats and progress. Don't type your full name, phone number or address.</p>
-  <p><b>What powers it.</b> Replies come from the team's own tutor model, final-socratic-llm. Your mastery comes from the team's learner model, kt-model-m5, for maths chapters linked to a trained skill, and from your share of right answers elsewhere. Google's Gemini reads each message to choose the next teaching step.</p>
+  <p><b>What powers it.</b> Replies come from the team's own tutor model, final-socratic-llm. Your mastery comes from the team's learner model, kt-model-m5, for maths chapters linked to a trained skill, and from your share of right answers elsewhere. Google's Gemini reads each message to choose the next teaching step, and checks each reply before it is sent, to stop it giving the answer away.</p>
 </section>
 </body></html>

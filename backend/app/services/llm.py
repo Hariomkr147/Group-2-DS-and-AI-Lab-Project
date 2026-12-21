@@ -52,6 +52,11 @@ class Gemini(Provider):
         self.model = model or os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview")
         self.location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
         self._client = None
+        self._decisions_client = None
+
+    @property
+    def is_decision(self) -> bool:
+        return self.model.lower().startswith("gemini-decision")
 
     def ready(self):
         if self._client is None:
@@ -79,6 +84,30 @@ class Gemini(Provider):
         resp = self._client.models.generate_content(
             model=self.model, contents=prompt, config=self._cfg(system, max_tokens))
         return resp.text or ""
+
+    def generate_json(self, prompt, system, max_tokens):
+        """Constrain critic output to JSON instead of relying on prompt formatting alone."""
+        self.ready()
+        from google.genai import types
+        config = types.GenerateContentConfig(system_instruction=system, max_output_tokens=max_tokens,
+                                             response_mime_type="application/json")
+        response = self._client.models.generate_content(model=self.model, contents=prompt, config=config)
+        return response.text or ""
+
+    def decide(self, input_text: str, questions: dict) -> dict:
+        """Evaluate typed closed-set questions via the Gemini Decisions API (v1beta, same credentials)."""
+        self.ready()
+        if self._decisions_client is None:
+            from google import genai
+            api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+            self._decisions_client = (
+                genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+                if api_key else self._client
+            )
+        response = self._decisions_client.decisions.create(
+            model=self.model, input=input_text, questions=questions)
+        return {key: ans.model_dump() if hasattr(ans, "model_dump") else dict(ans)
+                for key, ans in response.answers.items()}
 
     def stream(self, prompt, system, max_tokens):
         self.ready()

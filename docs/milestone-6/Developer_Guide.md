@@ -124,7 +124,8 @@ Copy `backend/.env.example`. Keep `.env` out of git; CI fails if one is committe
 | `APP_ENV` | `production` refuses to start without secrets and hides `/docs` | development |
 | `CORS_ORIGINS`, `TOKEN_MINUTES`, `MESSAGES_PER_MINUTE` | Allowed origins; token life; message rate limit | localhost 3000/5173; 480; 30 |
 | `TUTOR_VERSION` | `v2` selects the final NCERT pipeline | `v1` |
-| `V2_PLANNER_PROVIDER` | v2 classifier: `gemini`, `gemini:<model id>`, or `templates` (rules only) | `gemini` (model from `GEMINI_MODEL`); Render: `gemini:gemini-3.5-flash-lite` |
+| `V2_PLANNER_PROVIDER` | v2 classifier: `gemini`, `gemini:<model id>`, or `templates` (rules only). A `gemini-decision-*` model is called through the Gemini Decisions API | `gemini` (model from `GEMINI_MODEL`); Render: `gemini:gemini-decision-2` |
+| `V2_CRITIC_PROVIDER`, `V2_CRITIC_FALLBACK`, `V2_TEACHER_FALLBACK` | Independent reply critic; model asked when the critic is under 0.65 confidence; writer used when no Qwen draft passes | Render: `gemini:gemini-decision-2`, `gemini:gemini-3.5-flash-lite`, `gemini:gemini-3.5-flash-lite` |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini Developer API key (or Google ADC with `GOOGLE_CLOUD_PROJECT`); default model | `gemini-3-flash-preview` |
 | `MESSAGE_CLASSIFIER_PROVIDER` | v1 message, turn, problem and path labels; memory capture | `qwen_finetuned` (Render: `gemini:gemini-3.5-flash-lite`) |
 | `MISCONCEPTION_PROVIDER` | Explains a wrong method | follows `SOCRATIC_PROVIDER` (Render: `gemini:gemini-3.5-flash-lite`) |
@@ -139,9 +140,9 @@ Copy `backend/.env.example`. Keep `.env` out of git; CI fails if one is committe
 | `NCERT_MODEL_URL`, `NCERT_MODEL_API_KEY`, `NCERT_MODEL_AUTH_HEADER`, `NCERT_MODEL_TIMEOUT` | Hosted grounded tutor endpoint | `Authorization`, 45 s |
 | `NCERT_TOPIC_PASSAGES` | Passage chunks joined when a topic is taught | 5 |
 | `NCERT_GRAPH`, `NCERT_GRAPH_RUN` | Use the `learning_graph` schema; pin a run | `1`, latest approved |
-| `KT_MODEL` | `akt` scores mapped concepts with AKT (needs torch, which `requirements.txt` installs as the CPU wheel) | smoothed accuracy |
+| `KT_MODEL` | `akt` scores mapped concepts with AKT (needs torch; Render installs the CPU wheel from `requirements-render.txt`) | smoothed accuracy |
 | `TUTOR_MEMORY` | Reply-writer memory: `off`, `facts`, `full` | `full` |
-| `OUTPUT_LEAK_GUARD` | Extra result-leak check on grounded replies; the answer-key check always runs. Kept off on purpose (section 13) | `off` |
+| `OUTPUT_LEAK_GUARD` | Extra result-leak check on grounded replies; the answer-key check always runs | `off`; Render: `on` |
 | `VITE_API_TARGET`, `VITE_API_TIMEOUT_MS`, `VITE_STREAM_TIMEOUT_MS` | Frontend dev proxy and timeouts (`frontend/.env`) | `http://127.0.0.1:8000`, 90,000, 120,000 |
 
 ## 6. How one tutor turn works (v2)
@@ -150,12 +151,12 @@ Copy `backend/.env.example`. Keep `.env` out of git; CI fails if one is committe
 
 1. **Side panel.** A topic picked in the side panel opens directly, with no model call.
 2. **Gather** (`policy.gather`): topic options from the learner's class and subject, allowed moves, the open topic's text and up to 100 recent turns.
-3. **Plan** (`planner.plan`): one LLM call returns a JSON `Plan` (intent, move, option, optional question and answer key). `planner.check` blocks a move that is not allowed now, an option not offered, `teach` without a topic or study question, `redirect` outside abusive / answer request / off course, off course for a message containing a maths expression, and `ask` without its answer key. A blocked plan is repaired once; blocked twice, or no model, falls back to `planner.rules` (plain cues such as "give me the answer", "I'm stuck").
+3. **Plan** (`planner.plan`): with Gemini Decision 2, one Decisions API call answers closed-set questions (intent out of 13, the move out of those allowed now, the judgement of the pending step and of the original exercise, exercise and new-topic flags, menu item or option); with other models one LLM call returns a JSON `Plan`. `planner.check` blocks a move that is not allowed now, an option not offered, `teach` without a topic or study question, `redirect` outside abusive / answer request / off course, off course for a message containing a maths expression, and `ask` without its answer key. A blocked plan is repaired once; blocked twice, or no model, falls back to `planner.rules` (plain cues such as "give me the answer", "I'm stuck").
 4. **Apply** (`policy.apply`): numeric answers are judged in code; a step back needs 2 help requests or 2 wrong answers in a row (`ncert_path.STUCK_LIMIT`, `WRONG_LIMIT`) and a prerequisite below its mastery threshold (`mastery_policy`, default 0.7); each judged answer is recorded for AKT.
-5. **Respond** (`responder.py`): the fine-tuned Qwen writes the reply from the passage and the move's brief; code puts the verdict first and ends with the keyed question; fixed text or a textbook sentence is used if the model is down.
+5. **Respond** (`responder.py`): the fine-tuned Qwen writes the reply from the passage and the move's brief. The independent critic (`critic.py`) must approve each draft; a rejected draft is rewritten with the critic's reason, up to 3 drafts in all, then `V2_TEACHER_FALLBACK` writes a labelled reply, or a safe notice is sent. A critic answer under 0.65 confidence on a completion or step check goes to `V2_CRITIC_FALLBACK`.
 6. **Save**: state, both turns, the learner's place and each AKT prediction (`answer_predictions`). Each step is emitted to the trace shown under "How this reply was made".
 
-Why classification uses Gemini: the TF-IDF router (78.8% intent, 93.3% scope on an AI-written test set) gave low-confidence labels on real chat, and the fine-tuned Socratic Qwen often returned a sentence instead of a single label, so most classifier calls fell back. Classification therefore uses Gemini 3.5 Flash-Lite (examples in the AI logs under `ai-log/sandeep/milestone-5/`). `render.yaml` sets it for `MESSAGE_CLASSIFIER_PROVIDER`, `MISCONCEPTION_PROVIDER` and the v2 classifier's `V2_PLANNER_PROVIDER`, so every classification on Render uses the same model. Without `V2_PLANNER_PROVIDER` the v2 classifier would fall back to `GEMINI_MODEL` (default `gemini-3-flash-preview`).
+Why classification uses Gemini: the TF-IDF router (78.8% intent, 93.3% scope on an AI-written test set) gave low-confidence labels on real chat, and the fine-tuned Socratic Qwen often returned a sentence instead of a single label, so most classifier calls fell back. Classification first moved to Gemini 3.5 Flash-Lite returning JSON (examples in the AI logs under `ai-log/sandeep/milestone-5/`). The v2 planner and critic now use Gemini Decision 2: each field is a closed-set question and the model returns a probability per choice, so the answer is always one of the allowed options. `render.yaml` sets `MESSAGE_CLASSIFIER_PROVIDER` and `MISCONCEPTION_PROVIDER` to Gemini 3.5 Flash-Lite and `V2_PLANNER_PROVIDER` and `V2_CRITIC_PROVIDER` to Gemini Decision 2.
 
 ## 7. API reference
 
@@ -183,7 +184,7 @@ A Postman collection is in `backend/postman/`; run it with `npx newman run postm
 ## 8. Tests and CI
 
 ```bash
-cd backend && uv run pytest -q            # 468 passed, 1 skipped at commit 63238b80 (about 30 s)
+cd backend && uv run pytest -q            # 515 tests at commit 7970270b; 66 v2 tests still use stubs from before the decision model and fail
 cd frontend && npm run build
 npx playwright install chromium --only-shell
 uv run --project ../backend npm test      # browser tests against a fixture server on port 8766
@@ -250,9 +251,9 @@ Supabase PostgreSQL with the `vector` extension. App tables are created at start
 - One shared account (`ADMIN_USERNAME`): learner IDs come from the client, so progress and chats are shared.
 - Two browser tests are out of date with the current interface (section 8).
 - In-memory rate limits are per process; behind a proxy they see the proxy's address.
-- `OUTPUT_LEAK_GUARD` is off by default because its result check fires on worked textbook examples; only the answer-key check runs.
+- `OUTPUT_LEAK_GUARD` is off by default because its result check fires on worked textbook examples; Render turns it on now that the critic reviews every reply.
 - The trace step is titled "Learner model (AKT)" even when readiness came from smoothed accuracy; read the step's detail, or `check_akt.py`, to see which one ran.
-- Measured on the live app (18 December 2026, 10 replies timed in the browser from send to full reply): median 17.7 s, range 11.4 to 30.5 s. The step trace puts 5 to 9 s in the wider textbook search and 5 to 9 s in the hosted model; the model alone on a dedicated T4 needs 1.7 s at the median (3.5 s at the 95th percentile).
+- Measured on the deployed app (21 December 2026, 10 replies in one session, the app's own response time from each reply's step trace): median 16.3 s, range 11.7 to 30.2 s. The Gemini Decision 2 planner took 0.34 to 0.57 s (median 0.37 s); writing and reviewing the reply took the most (median 7.7 s). In 1 of 10 replies the critic rejected three Qwen drafts and the Flash-Lite fallback wrote the reply (the 30.2 s one). Before the decision model and critic (18 December) the browser-timed median was 17.7 s. The model alone on a dedicated T4 needs 1.7 s at the median (3.5 s at the 95th percentile).
 - AKT covers 123 ASSISTments maths skills; about 50 NCERT concepts have exact mappings; science uses smoothed accuracy.
 - The served adapter revision can be overridden in the Space settings; confirm it before evaluating the live app.
 - SocraTeach is CC BY-NC: non-commercial use only.
