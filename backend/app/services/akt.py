@@ -4,7 +4,8 @@ Opt-in: set KT_MODEL=akt. It needs torch (the `rag` extra), the files in backend
 concept_skill_map table filled by scripts/load_skill_mapping.py --write. If anything is missing or fails,
 `get_tracer()` returns None and the learner model keeps using smoothed accuracy.
 The concept -> skill map is read from the database once and kept in memory; `reload_map()` re-reads it after a
-review. Only links that pass `load_map`'s gate are scored; other concepts never get a guessed skill.
+review. Only links that pass `load_map`'s gate (exact or partial, eligible skill) are scored; other concepts never
+get a guessed skill.
 Skills belong to concepts, never to whole chapters: an NCERT answer is recorded on its chapter ("7-maths-gegp1-8")
 and linked to the topic's learning-graph concepts ("C07-MAT-08-01"); learner_model feeds AKT each answer as the
 skill of a linked concept, and scores a chapter as a mix of AKT and accuracy (learner_model.chapter_score).
@@ -32,17 +33,19 @@ MAX_HISTORY = 199  # the model was trained on 200-step windows: 199 past answers
 
 
 def load_map(db) -> dict[str, int]:
-    """Concept -> skill index for the links allowed to feed AKT: exact, not rejected by a reviewer, on a skill with
-    enough data and a usable name (eligible_for_exact) that has not failed the reliability check (reliability_ok
-    is None until it is run). Partial and unmapped links are never used. A concept with two such links takes
-    the skill with more ASSISTments data (the lower index on a tie)."""
+    """Concept -> skill index for the links allowed to feed AKT: exact or partial (Mrityunjay's handover keeps both),
+    not rejected by a reviewer, on a skill with enough data and a usable name (eligible_for_exact) that has not
+    failed the reliability check (reliability_ok is None until it is run). Unmapped links are never used. A concept
+    with several such links takes an exact one over a partial one, then the skill with more ASSISTments data
+    (the lower index on a tie)."""
     rows = db.execute(
         select(ConceptSkillRow.concept_id, ConceptSkillRow.skill_index)
         .join(KtSkillRow, KtSkillRow.checkpoint_index == ConceptSkillRow.skill_index)
-        .where(ConceptSkillRow.mapping_type == "exact", ConceptSkillRow.review_status != "rejected",
+        .where(ConceptSkillRow.mapping_type.in_(("exact", "partial")), ConceptSkillRow.review_status != "rejected",
                KtSkillRow.eligible_for_exact.is_(True),
                or_(KtSkillRow.reliability_ok.is_(None), KtSkillRow.reliability_ok.is_(True)))
-        .order_by(ConceptSkillRow.concept_id, KtSkillRow.n_rows.desc(), ConceptSkillRow.skill_index)).all()
+        .order_by(ConceptSkillRow.concept_id, (ConceptSkillRow.mapping_type != "exact"),
+                  KtSkillRow.n_rows.desc(), ConceptSkillRow.skill_index)).all()
     mapping: dict[str, int] = {}
     for concept, skill in rows:
         mapping.setdefault(concept, skill)

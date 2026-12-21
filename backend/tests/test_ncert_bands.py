@@ -16,7 +16,7 @@ def _passage(score):
 
 @pytest.mark.parametrize("score, is_scoped, expected", [
     (0.70, False, "open"), (0.675, False, "open"), (0.65, False, "confirm"), (0.60, False, "confirm"),
-    (0.58, False, "none"), (0.65, True, "open"), (0.60, True, "open"), (0.589, True, "confirm"),
+    (0.58, False, "confirm"), (0.55, False, "confirm"), (0.54, False, "none"), (0.65, True, "open"), (0.60, True, "open"), (0.589, True, "confirm"),
     (0.55, True, "confirm"), (0.54, True, "none"),
 ])
 def test_band(score, is_scoped, expected):

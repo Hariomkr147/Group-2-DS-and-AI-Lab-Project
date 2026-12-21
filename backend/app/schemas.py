@@ -150,6 +150,20 @@ class Resource(BaseModel):
     passage_id: str | None = None
 
 
+class ServiceCall(BaseModel):
+    """One outbound HTTP call made during a turn (a model API, the Qwen host, the NCERT embedder)."""
+    service: str
+    ms: int
+    status: int | str
+
+
+class Latency(BaseModel):
+    """Where a turn's time went (services/trace.latency)."""
+    total_ms: int                  # from receiving the message to the reply being ready (saving excluded)
+    external_ms: int               # of which waiting on outside services
+    calls: list[ServiceCall] = Field(default_factory=list)
+
+
 class TutorReply(BaseModel):
     reply: str
     action: Action
@@ -161,6 +175,8 @@ class TutorReply(BaseModel):
     wrong_step: int | None = None      # first wrong line of the learner's working (1-based), when working was sent
     chapter: Chapter | None = None
     generation: Literal["hosted", "extractive"] | None = None
+    model_provider: str | None = None  # actual writer, including an explicitly labelled recovery model
+    latency: Latency | None = None     # how long the turn took; a replay returns the original turn's numbers
 
 
 class TraceStep(BaseModel):
@@ -169,6 +185,7 @@ class TraceStep(BaseModel):
     title: str
     detail: str = ""
     data: dict | None = None   # structured detail, e.g. the scores behind a prerequisite_check decision
+    ms: int | None = None      # milliseconds from the start of the turn (None for steps saved before this existed)
 
 
 class Turn(BaseModel):
@@ -214,9 +231,22 @@ class Progress(BaseModel):
 
 
 
+class SkillPart(BaseModel):
+    """One part of a chapter's mastery (services/learner_model.chapter_parts): the answers on one AKT skill, scored
+    by AKT's chance of a right next answer on it, or (skill None) the answers with no skill, scored by smoothed
+    accuracy."""
+    skill_index: int | None                  # AKT checkpoint skill index (kt_skills.checkpoint_index)
+    skill: str | None                        # its name; None for the accuracy part
+    mastery: float
+    source: Literal["akt", "accuracy"]
+    answers: int
+    correct: int
+
+
 class ChapterMastery(BaseModel):
     """Mastery on one NCERT chapter against its mastery threshold: AKT on the answers linked to a concept with a
-    skill, smoothed accuracy on the rest, weighted by their answers (services/learner_model.chapter_score)."""
+    skill, smoothed accuracy on the rest, weighted by their answers (services/learner_model.chapter_score).
+    parts lists those pieces, so the panel can show the chance per skill."""
     concept_id: str                          # the chapter id answers are recorded on, e.g. 7-maths-gegp1-8
     book_code: str
     chapter: int
@@ -227,6 +257,7 @@ class ChapterMastery(BaseModel):
     source: Literal["akt", "accuracy", "mixed"]
     answers: int
     correct: int
+    parts: list[SkillPart] = []
 
 
 class SubjectMastery(BaseModel):

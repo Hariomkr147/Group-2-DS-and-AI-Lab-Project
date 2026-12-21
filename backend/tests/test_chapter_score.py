@@ -46,3 +46,13 @@ def test_other_chapters_feed_akt_but_not_this_chapters_parts():
 def test_akt_sequence_uses_each_answers_own_skill():
     rows = [(CH, True, ("C07-MAT-08-04", "C07-MAT-08-01")), (CH, False, ()), ("pack_concept", True, ())]
     assert learner_model.akt_sequence(_Tracer(), rows) == [("C07-MAT-08-01", True), ("pack_concept", True)]
+
+
+def test_chapter_parts_one_per_skill_then_accuracy():
+    rows = [(CH, True, ("C07-MAT-08-01",)), (CH, False, ("C07-MAT-08-04",)), (CH, True, ("C07-MAT-08-01",)),
+            ("7-maths-gegp1-5", True, ())]
+    parts = learner_model.chapter_parts(_Tracer(), rows, CH)
+    assert parts == [{"skill": 42, "mastery": 1.0, "source": "akt", "answers": 2, "correct": 2},
+                     {"skill": None, "mastery": (0 + 1) / (1 + 2), "source": "accuracy", "answers": 1, "correct": 0}]
+    assert learner_model.combine(parts) == learner_model.chapter_score(_Tracer(), rows, CH)
+    assert learner_model.chapter_parts(_Tracer(), rows, "7-maths-gegp1-9") == []

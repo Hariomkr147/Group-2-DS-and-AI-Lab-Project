@@ -203,7 +203,7 @@ def test_parse_reads_fenced_json_and_ignores_a_model_set_source():
 def test_model_judges_wrong_answer_and_prompt_carries_the_answer_key(model):
     fake = model({"intent": "answer", "move": "feedback", "judgement": "wrong",
                   "misconception": "counted the C-C bond twice", "reason": "The count is off by one."})
-    p = planner.plan(_input("8", _asked(), numeric=True))
+    p = planner.plan(_input("8", _asked()))
     assert (p.source, p.move, p.judgement) == ("model", "feedback", "wrong")
     sent = json.loads(fake.prompts[0])
     assert sent["state"]["expected_answer"] == "7" and sent["message"] == "8"
@@ -225,18 +225,18 @@ def test_switch_without_a_topic_redirected_by_the_model_falls_back_to_the_menu(m
 
 
 def test_a_blocked_plan_is_sent_back_and_the_repaired_plan_is_used(model):
-    fake = model([{"intent": "off_course", "move": "teach", "reason": "x"},
-                  {"intent": "explain", "move": "show_menu", "reason": "No topic matched; show the list."}])
-    p = planner.plan(_input("tell me about atoms", st.State()))
-    assert (p.source, p.intent, p.move) == ("model", "explain", "show_menu")
+    fake = model([{"intent": "switch", "move": "redirect", "reason": "x"},
+                  {"intent": "switch", "move": "show_menu", "reason": "No topic matched; show the list."}])
+    p = planner.plan(_input("hello", st.State()))
+    assert (p.source, p.intent, p.move) == ("model", "switch", "show_menu")
     assert len(fake.prompts) == 2 and "repair" not in json.loads(fake.prompts[0])
     repair = json.loads(fake.prompts[1])["repair"]
-    assert repair["previous_plan"]["move"] == "teach" and "no topic open" in repair["rejected_because"]
+    assert repair["previous_plan"]["move"] == "redirect" and "redirect is only" in repair["rejected_because"]
 
 
 def test_rules_decide_when_the_repair_is_blocked_too(model):
-    fake = model({"intent": "off_course", "move": "teach", "reason": "x"})
-    p = planner.plan(_input("tell me about atoms", st.State()))
+    fake = model({"intent": "switch", "move": "redirect", "reason": "x"})
+    p = planner.plan(_input("hello", st.State()))
     assert p.source == "rules" and len(fake.prompts) == 2
 
 
@@ -257,7 +257,7 @@ def test_a_question_without_its_key_is_dropped_but_the_move_kept(model):
 
 def test_model_down_uses_rules(model):
     model(RuntimeError("quota"))
-    p = planner.plan(_input("8", _asked(), numeric=True))
+    p = planner.plan(_input("8", _asked()))
     assert (p.source, p.intent, p.move) == ("rules", "answer", "feedback")
 
 
@@ -273,7 +273,7 @@ def test_trace_never_shows_the_answer_key(model, monkeypatch):
            "next_question": "How many C-H bonds?", "expected_answer": "6"})
     events = []
     monkeypatch.setattr(planner.trace, "emit", lambda *a, **kw: events.append((a, kw)))
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     (args, kw), = [e for e in events if e[0][0] == "planner"]
     assert "7" not in args[2] and kw["data"]["reason"] == "" and "expected_answer" not in kw["data"]
 
@@ -304,7 +304,8 @@ def test_trace_shows_input_model_call_and_a_failed_check(model, monkeypatch):
     planner.plan(_input("let's switch topic", s, router_intent="topic_switch"))
     stages = [e["stage"] for e in events]
     assert stages == ["planner_input", "planner_model", "planner_check", "planner_model", "planner_check", "planner"]
-    assert events[0]["data"]["router_intent"] == "topic_switch"
+    assert events[0]["data"]["mode"] == "teaching" and "router_intent" not in events[0]["data"]
+    assert events[0]["detail"].startswith("mode: teaching, prerequisites: 0, allowed: ")
     assert events[1]["data"]["ok"] and events[1]["data"]["elapsed_ms"] >= 0 and events[3]["data"]["repair"]
     assert not events[2]["data"]["passed"] and "sent back to the model" in events[2]["detail"]
     assert events[4]["title"] == "Classifier check (repair)" and "the rules decide" in events[4]["detail"]
@@ -314,7 +315,7 @@ def test_trace_shows_input_model_call_and_a_failed_check(model, monkeypatch):
 def test_trace_names_the_bad_fields_of_an_unusable_reply(model, monkeypatch):
     model({"intent": "dance", "move": "hint"})
     events = _planner_events(monkeypatch)
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     stages = [e["stage"] for e in events]
     assert "planner_check" not in stages
     (call,) = [e for e in events if e["stage"] == "planner_model"]
@@ -325,11 +326,11 @@ def test_trace_names_the_bad_fields_of_an_unusable_reply(model, monkeypatch):
 def test_trace_reports_a_failed_call_and_the_planner_being_off(model, monkeypatch):
     model(RuntimeError("quota"))
     events = _planner_events(monkeypatch)
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     assert "RuntimeError" in next(e for e in events if e["stage"] == "planner_model")["detail"]
     monkeypatch.setenv(planner.ENV, "templates")
     events.clear()
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     assert next(e for e in events if e["stage"] == "planner_model")["data"]["failure"] == "off"
     assert "rules decided" not in events[-1]["detail"]
 
@@ -338,7 +339,7 @@ def test_debug_events_never_show_the_answer_key(model, monkeypatch):
     model({"intent": "help", "move": "step_back", "reason": "The answer is 7, not 8.",   # no prerequisite: fails
            "next_question": "How many C-H bonds are there in methane?", "expected_answer": "4231"})
     events = _planner_events(monkeypatch)
-    planner.plan(_input("8", _asked(), numeric=True))
+    planner.plan(_input("8", _asked()))
     checked = [e for e in events if e["stage"] == "planner_check"]
     assert len(checked) == 2 and not checked[0]["data"]["passed"]
     assert all("expected_answer" not in e["data"]["proposed"] for e in checked)
@@ -353,12 +354,12 @@ def _line(ref):
 
 
 def test_references_point_at_the_code_that_decided(model, monkeypatch):
-    model({"intent": "off_course", "move": "teach", "reason": "x"})
+    model({"intent": "switch", "move": "redirect", "reason": "x"})
     events = _planner_events(monkeypatch)
-    planner.plan(_input("tell me about atoms", st.State()))
+    planner.plan(_input("hello", st.State()))
     checked = [e for e in events if e["stage"] == "planner_check"][0]
     assert checked["data"]["ref"].endswith("check()") and "rejected: " in checked["detail"] and ".py" not in checked["detail"]
-    assert "teach with no topic open needs a topic option" in _line(checked["data"]["ref"])
+    assert "redirect is only for" in _line(checked["data"]["ref"])
     final = events[-1]
     assert final["data"]["source"] == "rules" and "return move(" in _line(final["data"]["ref"])
     assert "decided by the rules" in final["detail"] and ".py" not in final["detail"]
@@ -367,4 +368,26 @@ def test_references_point_at_the_code_that_decided(model, monkeypatch):
 def test_a_study_question_may_be_taught_with_no_topic_open():
     inp = _input("what is 1 + 1?", st.State())
     assert planner.check(planner.Plan(intent="explain", move="teach"), inp) is None
-    assert planner.check(planner.Plan(intent="other", move="teach"), inp).blocking
+
+
+@pytest.mark.parametrize("message", ["hello", "ok", "42", "thanks"])
+def test_teach_with_no_topic_open_is_not_rejected_for_chit_chat(message):
+    """Qwen answers it instead (policy._open_chat)."""
+    plan = planner.Plan(intent="other", move="teach")
+    inp = _input(message, st.State())
+    assert planner.check(plan, inp) is None and not planner.study_request(plan, inp)
+
+
+@pytest.mark.parametrize("message, kw", [
+    ("tell me about atoms", {}), ("3 x 4", {}), ("give an example of a metal", {}),
+    ("I don't understand valency", {}), ("magnets", {"router_scope": "supported"})])
+def test_a_study_message_is_a_study_request_whatever_its_intent(message, kw):
+    assert planner.study_request(planner.Plan(intent="other", move="teach"), _input(message, st.State(), **kw))
+
+
+def test_menu_item_must_be_on_the_menu():
+    inp = _input("the 5th topic", st.State(), menu=["3.1 Zero", "3.2 Integers"])
+    assert planner.check(planner.Plan(intent="switch", move="teach", menu_item=2), inp) is None
+    assert planner.check(planner.Plan(intent="switch", move="teach", menu_item=5), inp).blocking
+    assert planner.check(planner.Plan(intent="switch", move="show_menu", menu_item=1), inp).blocking
+    assert planner.check(planner.Plan(intent="switch", move="teach", menu_item=1), _input("1", st.State())).blocking

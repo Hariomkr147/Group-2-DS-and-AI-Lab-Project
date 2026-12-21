@@ -178,3 +178,45 @@ Example: target C needs B, and B needs A.
 5. Correct on C (the target): `DONE`.
 
 The trained controller model will receive these same fields as input.
+
+
+## V2 exercise completion and reply checks
+
+The NCERT v2 tutor keeps the original exercise, the current graded question, and
+the last solved question in the existing session JSON. An original answer that
+can be calculated exactly (for example an arithmetic mean) is checked before the
+intermediate question. Correct completion closes the exercise and cancels any
+pending prerequisite retry. Questions without a textbook match can still be
+tracked. General concept explanations continue to use Qwen and NCERT evidence.
+
+Only explicit navigation requests display a chapter menu. Failed retrieval,
+small talk and model outages use a short clarification or a Socratic prompt.
+
+For production, keep these settings:
+
+- `TUTOR_VERSION=v2`
+- `OUTPUT_LEAK_GUARD=on`
+- `V2_PLANNER_PROVIDER=gemini:gemini-decision-2` (set `gemini:gemini-3.5-flash-lite` to revert)
+- `V2_CRITIC_PROVIDER=gemini:gemini-decision-2` (uses the same Gemini credentials via the Decisions API `v1beta`)
+- `V2_CRITIC_FALLBACK=gemini:gemini-3.5-flash-lite` (escalates `completion` and `step` verdicts with confidence below `0.65`)
+- `V2_TEACHER_FALLBACK=gemini:gemini-3.5-flash-lite` (labelled recovery writer if Qwen is unavailable or fails review)
+
+V2 checks known answer keys even if the older output guard is disabled. The
+independent critic reviews generated teaching replies and model-planned check
+questions, and verifies proposed completion for problems without a computed
+answer. With `gemini:gemini-decision-2`, closed-set routing and critic checks
+run with zero output tokens; low-confidence `completion`/`step` checks escalate
+to `V2_CRITIC_FALLBACK`. If review fails or returns malformed output, the reply
+is rejected. A generated reply may be rewritten up to twice before the
+labelled fallback writer or a safe status notice is used. Set
+`V2_CRITIC_PROVIDER=templates` only for offline evaluations; in that mode
+semantic checking is skipped.
+
+Run the v2 regression suite from `backend/`:
+
+```sh
+pytest tests/test_v2_api.py tests/test_v2_planner.py tests/test_v2_policy.py tests/test_v2_practice.py tests/test_v2_regressions.py tests/test_v2_comparison.py
+```
+
+The tests stub the hosted planner, Qwen and critic. They do not establish the
+accuracy of the live models on every possible exercise.

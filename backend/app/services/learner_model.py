@@ -142,31 +142,43 @@ def is_chapter(concept_id: str) -> bool:
     return len(parts) == 4 and parts[0].isdigit() and parts[3].isdigit()
 
 
-def chapter_score(tracer, rows: list[Row], chapter_id: str) -> tuple[float, str] | None:
-    """(mastery, "akt", "accuracy" or "mixed") on one NCERT chapter, or None when it has no answers.
+def chapter_parts(tracer, rows: list[Row], chapter_id: str) -> list[dict]:
+    """The parts one NCERT chapter's mastery is made of, AKT skills first (by skill index), then the accuracy part.
 
     Each answer in the chapter counts toward one part: the AKT skill of the first concept it is linked to that has
-    one, or the accuracy part when none has. An AKT part scores AKT's chance of a right next answer on that concept;
-    the accuracy part scores smoothed accuracy on its own answers. The chapter is the parts' average weighted by
-    their answers, so one skill never stands for a whole chapter."""
-    parts: dict[str | None, list[int]] = {}
+    one, or the accuracy part (skill None) when none has. An AKT part scores AKT's chance of a right next answer on
+    that skill, from the learner's whole history; the accuracy part scores smoothed accuracy on its own answers.
+    Each part: {"skill", "mastery", "source" ("akt" or "accuracy"), "answers", "correct"}. [] when no answers."""
+    counts: dict[int | None, list] = {}                    # skill -> [a concept with it, answers, right]
     for c, ok, links in rows:
         if c != chapter_id:
             continue
-        key = next((x for x in links if tracer and tracer.skill_of(x) is not None), None)
-        n_right = parts.setdefault(key, [0, 0])
-        n_right[0], n_right[1] = n_right[0] + 1, n_right[1] + int(ok)
+        concept = next((x for x in links if tracer and tracer.skill_of(x) is not None), None)
+        part = counts.setdefault(tracer.skill_of(concept) if concept else None, [concept, 0, 0])
+        part[1], part[2] = part[1] + 1, part[2] + int(ok)
+    sequence = akt_sequence(tracer, rows) if tracer and any(s is not None for s in counts) else []
+    parts = []
+    for skill, (concept, n, right) in sorted(counts.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)):
+        p = tracer.predict(concept, sequence) if concept else None     # every concept with a skill shares its estimate
+        parts.append({"skill": skill, "mastery": (right + 1) / (n + 2) if p is None else p,
+                      "source": "accuracy" if p is None else "akt", "answers": n, "correct": right})
+    return parts
+
+
+def combine(parts: list[dict]) -> tuple[float, str] | None:
+    """(mastery, "akt", "accuracy" or "mixed") of a chapter from its parts: their average weighted by their answers,
+    so one skill never stands for a whole chapter. None when there are no parts."""
     if not parts:
         return None
-    sequence = akt_sequence(tracer, rows) if tracer and any(parts) else []
-    scored = []                                            # (answers, score, from AKT)
-    for key, (n, right) in parts.items():
-        p = tracer.predict(key, sequence) if key is not None else None
-        scored.append((n, (right + 1) / (n + 2) if p is None else p, p is not None))
-    total = sum(n for n, _, _ in scored)
-    kinds = {from_akt for _, _, from_akt in scored}
-    source = "mixed" if len(kinds) == 2 else "akt" if kinds == {True} else "accuracy"
-    return sum(n * p for n, p, _ in scored) / total, source
+    total = sum(p["answers"] for p in parts)
+    kinds = {p["source"] for p in parts}
+    return sum(p["answers"] * p["mastery"] for p in parts) / total, kinds.pop() if len(kinds) == 1 else "mixed"
+
+
+def chapter_score(tracer, rows: list[Row], chapter_id: str) -> tuple[float, str] | None:
+    """(mastery, "akt", "accuracy" or "mixed") on one NCERT chapter, or None when it has no answers: the parts of
+    chapter_parts, combined."""
+    return combine(chapter_parts(tracer, rows, chapter_id))
 
 
 def last_answer_id(db: Session, session_id: str) -> int:
