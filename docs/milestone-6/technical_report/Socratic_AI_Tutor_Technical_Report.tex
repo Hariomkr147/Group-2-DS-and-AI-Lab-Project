@@ -1,0 +1,384 @@
+% Socratic AI Tutor: technical report (Milestone 6). Build: pdflatex Socratic_AI_Tutor_Technical_Report.tex (twice).
+% Every reply-model figure is for the deployed final-socratic-llm (16-bit, 1,891 steps, adapter b2a3238d);
+% source: notes/hariom kumar/milestone-5/Docs/M5_Report.md v1.3. Live latency measured on 21 Dec 2026 (deployed app, after the decision model and critic).
+\documentclass[10pt,twocolumn,a4paper]{article}
+\usepackage[margin=1.7cm,columnsep=0.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\definecolor{teal}{HTML}{0B7A6D}
+\definecolor{mint}{HTML}{A7BCB6}
+\definecolor{modelblue}{HTML}{3D5BB5}
+\definecolor{quiet}{HTML}{4B5F5A}
+
+\title{\textbf{A Small, Self-Hosted Socratic Tutor for NCERT Mathematics and Science:}\\
+Knowledge Tracing, Retrieval Grounding and Answer-Withholding Fine-Tuning}
+\author{Sandeep Nalla \quad Hariom Kumar \quad Hariom Pandey \quad Mrityunjay Chakraborty\\[2pt]
+\small Group 2, Data Science and AI Lab, IIT Madras BS Degree}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Chatbots that hand students the final answer can raise practice scores while lowering exam performance. We present the Socratic AI Tutor, a deployed web application for NCERT Classes 6 to 10 Mathematics and Science that guides learners to the answer with one question at a time, judges their answers, cites the textbook page, and steps back to weak prerequisites. The system combines two models we trained: \texttt{final-socratic-llm}, a LoRA fine-tune of Qwen3.5-4B that writes every reply, and \texttt{kt-model-m5}, an Attentive Knowledge Tracing (AKT) model trained on ASSISTments 2009--2010 that estimates readiness per skill. A retrieval index of 7,221 NCERT passages and a prerequisite graph of 840 concepts and 741 cited links ground and structure the tutoring, while deterministic code validates every teaching move and an independent critic reviews every reply. On 403 held-out students AKT reaches a test AUC of 0.779, above every heuristic baseline (+0.0198 over the strongest, 95\% CI 0.014 to 0.026), with an expected calibration error of 1.0\% after isotonic recalibration. Evaluated directly on the deployed reply model, the tutor passed 170 of 180 behaviour probes (untuned: 142), and under repeated demands for the answer it gave the answer away in 1 of 30 cases (untuned: 8 of 30). On the deployed application a reply takes a median of 16.3\,s. We also report the behaviours that remain weak, including answering plain problems outright, off-topic handling and robustness to role-play and injected instructions.
+\end{abstract}
+
+\section{Introduction}
+Large language models (LLMs) answer school questions fluently, which is a problem when the goal is learning. In a high-school field experiment, students who practised with plain GPT-4 improved practice performance by 48\% but scored 17\% lower on a subsequent exam taken without the AI; a guarded version that withheld answers avoided the drop~\cite{bastani}. Human tutors instead ask a question that points to the next step, check the reply, and revisit a missing prerequisite when the learner is stuck.
+
+We ask whether a small model that a student team can train on free hardware and host itself can tutor in this Socratic way for the NCERT curriculum used across India. The tutor must (i) break a doubt into the ideas it depends on, (ii) ask one guiding question at a time without revealing the final answer, (iii) judge answers and cite the textbook page, (iv) step back to a weak prerequisite and return, and (v) track mastery per concept. Our contributions are:
+\begin{itemize}
+\item An end-to-end tutoring system in which models propose and code decides: a message classifier proposes a teaching move, a rule-based controller validates it against learner state, and a fine-tuned reply model writes the text (Section~\ref{sec:system}).
+\item \texttt{final-socratic-llm}, a Qwen3.5-4B LoRA adapter trained only on tutor turns that do not reveal the answer, evaluated directly as deployed: 94.4\% of behaviour probes passed and 3.3\% answer leakage under repeated pressure (Sections~\ref{sec:reply}, \ref{sec:res-reply}).
+\item \texttt{kt-model-m5}, an AKT model with Rasch question difficulty, compared against nine other architectures and six baselines, with calibration and robustness analysis (Sections~\ref{sec:kt}, \ref{sec:res-kt}).
+\item An NCERT retrieval corpus of 7,221 page-cited passages and a prerequisite graph of 840 concepts in which every link quotes evidence for both concepts (Sections~\ref{sec:data}, \ref{sec:graph}).
+\end{itemize}
+
+\section{Related Work}
+\textbf{Socratic tutoring with LLMs.} MathDial~\cite{mathdial} collected teacher-led tutoring dialogues and showed that a fine-tuned 780M model reveals the answer far less often than a prompted general-purpose chatbot. SocraticLM~\cite{socraticlm} built SocraTeach, a large corpus of Socratic teaching dialogues, and fine-tuned a model on it. We use both corpora and add curriculum-aligned NCERT dialogues.
+
+\textbf{Knowledge tracing.} Deep Knowledge Tracing (DKT)~\cite{dkt} models answer histories with recurrent networks; SAKT~\cite{sakt} replaces recurrence with self-attention; AKT~\cite{akt} adds context-aware attention with monotonic decay and a Rasch-model embedding of question difficulty. The pyKT benchmark~\cite{pykt} standardises preprocessing and reports DKT at an AUC of about 0.75 on ASSISTments 2009.
+
+\textbf{Parameter-efficient fine-tuning and retrieval.} LoRA~\cite{lora} and QLoRA~\cite{qlora} make 4B-parameter fine-tuning feasible on a single 16\,GB GPU. Retrieval augmentation grounds generated text in a corpus; we use the Qwen3 embedding family~\cite{qwen3emb} to retrieve and cite textbook passages.
+
+\section{System Overview}\label{sec:system}
+The tutor is a React web application backed by a FastAPI service and a PostgreSQL database with the pgvector extension. Figure~\ref{fig:system} shows one turn.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[node distance=0.3cm, box/.style={draw=mint,rounded corners=3pt,fill=gray!6,align=center,minimum height=1.05cm,text width=2.5cm,font=\small},
+ model/.style={box,draw=modelblue,fill=modelblue!8}, arr/.style={-{Latex[length=2mm]},quiet}]
+\node[box] (l) {\textbf{Learner}\\asks, answers,\\shows working};
+\node[box,right=of l] (c) {\textbf{1. Decision model}\\picks intent, move\\and judgement};
+\node[box,right=of c] (p) {\textbf{2. Policy (code)}\\validates move\\against state};
+\node[model,right=of p] (r) {\textbf{3. final-socratic-llm}\\writes the reply};
+\node[box,right=of r] (cr) {\textbf{4. Critic}\\approves or asks\\for a rewrite};
+\node[box,right=of cr] (s) {\textbf{5. Save and trace}\\state, turns,\\predictions};
+\node[model,below=0.7cm of p,xshift=-1.6cm] (kt) {\textbf{kt-model-m5}\\AKT readiness per skill};
+\node[box,below=0.7cm of p,xshift=1.6cm] (g) {\textbf{Prerequisite graph}\\840 concepts, 741 links};
+\node[box,below=0.7cm of r,xshift=1.6cm] (n) {\textbf{NCERT retrieval}\\7,221 page-cited passages};
+\draw[arr] (l)--(c); \draw[arr] (c)--(p); \draw[arr] (p)--(r); \draw[arr] (r)--(cr); \draw[arr] (cr)--(s);
+\draw[arr] (kt)--(p); \draw[arr] (g)--(p); \draw[arr] (n)--(r);
+\draw[arr] (s.north) -- ++(0,0.45) -| node[pos=0.25,above,font=\footnotesize]{reply with verdict, citation and next question} (l.north);
+\end{tikzpicture}
+\caption{One learner turn. Models (blue: trained by us) propose and write; Gemini Decision 2 classifies the message and reviews each draft; deterministic code validates the move, writes the verdict and appends the question to be answered. The answer key never reaches the browser.}
+\label{fig:system}
+\end{figure*}
+
+\textbf{Decide.} A decision model reads the learner's message with the recent conversation (up to 100 turns) and answers a set of closed questions through the Gemini Decisions API: one of 13 intents (answer, help, explain, example, practice, switch, go back, understood, frustrated, abusive, answer request, off course, other), a move from those allowed in the current state, and, when a question is pending, whether the attempt is correct, partial or wrong and whether it solves the original exercise. The model returns a probability per choice rather than text, so every answer is a valid option. We use Gemini Decision 2. It replaced Gemini 3.5 Flash-Lite returning a JSON plan, which itself replaced a TF-IDF and logistic-regression router; that router and the fine-tuned reply model both labelled real learner messages less reliably, the latter often answering with prose instead of a label.
+
+\textbf{Check.} Code rejects a plan whose move is not allowed in the current state, whose topic was not offered, that asks a question without an answer key, or that redirects a message containing a mathematical expression as off course. A rejected plan is sent back once with the reason; a second rejection falls back to deterministic rules over plain cues (``give me the answer'', ``I'm stuck''). Numeric answers are judged in code against the stored key.
+
+\textbf{Respond.} The policy retrieves the NCERT passage for the open topic and, if the learner is stuck, consults \texttt{kt-model-m5} and the prerequisite graph (Section~\ref{sec:graph}). \texttt{final-socratic-llm} writes the reply from the passage and the move's brief. Code prepends the verdict or step-back notice, appends the keyed question verbatim and attaches a link to the cited PDF page. An independent critic (Gemini Decision 2) must approve each draft: it rejects drafts that give away the answer, praise a wrong step or ask more than one question. A rejected draft is rewritten with the critic's reason, up to three drafts in all; if none passes, Gemini 3.5 Flash-Lite writes a labelled reply that faces the same check, or a safe notice is sent. When the critic is less than 0.65 confident on a completion or step check, Gemini 3.5 Flash-Lite decides instead.
+
+\textbf{Save.} The session state, both turns, the learner's place and the readiness prediction made before each judged answer are stored, so AKT can later be compared with simpler estimators on real learners. Every reply carries a trace of these steps for the learner and the developer.
+
+\textbf{Deployment.} The application runs on Render's free tier; \texttt{final-socratic-llm} and the query encoder run on Hugging Face ZeroGPU Spaces; data live in Supabase PostgreSQL. Sign-in uses bearer tokens; messages are rate-limited to 30 per minute; retried messages reuse a request identifier so an answer is never graded twice. AKT needs PyTorch, which the Render build installs as the CPU wheel; before our final audit the Render requirements omitted it, so readiness on the live app fell back to smoothed accuracy. The backend test suite contains 515 tests.
+
+\section{Data}\label{sec:data}
+\begin{table}[t]
+\centering\small
+\caption{Data sources and the component each one trains.}
+\label{tab:data}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\columnwidth}{@{}p{2.35cm}Xp{1.35cm}@{}}
+\toprule
+Source & Size used & Component\\
+\midrule
+ASSISTments 2009--10 & 259,258 attempts; 4,022 students; 123 skills; 15,922 questions & AKT\\
+SocraTeach~\cite{socraticlm} & 22,571 dialogues & Reply model\\
+MathDial~\cite{mathdial} & 1,302 dialogues & Reply model\\
+NCERT synthetic & 3,372 dialogues & Reply model\\
+K-12 Indian curriculum Q\&A & 2,500 dialogues & Reply model\\
+Answer-demand & 500 dialogues & Reply model\\
+NCERT textbooks, Classes 6--10 & 130 chapter PDFs; 3,066 pages; 7,221 passages & Retrieval, graph\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Learner histories.} \texttt{kt-model-m5} is trained on the ASSISTments 2009--2010 skill-builder dataset~\cite{assist}, listed as \texttt{assist2009} in the model repository. After removing duplicates and students with fewer than three answers, each attempt is one step; a problem tagged with several skills becomes a single step carrying up to four skill identifiers, so that duplicated rows cannot leak the label of one skill into another. Histories are cut into windows of 200 steps and split 80/10/10 by student (seed 42).
+
+\textbf{Dialogues.} Each dialogue is converted to a chat with a system message that holds the problem and its answer. Tutor turns that contain the final answer or simply tell the solution are flagged. Splits are made by a hash of the normalised problem text across all sources, because MathDial's official test problems also occur in its training split; 204 training dialogues whose opening message matched an evaluation item were removed.
+
+\textbf{NCERT corpus.} All 130 chapter PDFs of NCERT Mathematics and Science for Classes 6 to 10 were parsed on GPU with MinerU, which preserves formulas and tables far better than page-level text extraction. Blocks are merged by heading into passages of median length 584 characters, each tagged with class, subject, chapter and physical page. Pages with figures, dense notation or tables are flagged; 68 passages are quarantined and 6,190 pass the filters used at answer time.
+
+\section{Methods}
+\subsection{Knowledge tracing}\label{sec:kt}
+Given a learner's history $(q_1,a_1),\dots,(q_{t-1},a_{t-1})$ of questions and correctness, the model predicts $p_t = P(a_t=1 \mid q_t, \text{history})$. AKT~\cite{akt} encodes each question with a Rasch-style embedding
+\begin{equation}
+x_q = c_{s(q)} + \mu_q\, d_{s(q)},
+\end{equation}
+where $c_s$ is the skill embedding, $d_s$ a skill-specific variation vector and $\mu_q$ a learned scalar difficulty; multi-skill steps mean-pool $c$ and $d$ over up to four skills. Context-aware attention with monotonic exponential decay over time distance summarises past interactions, and a feed-forward head outputs $p_t$. The loss is
+\begin{equation}
+\mathcal{L} = \frac{1}{|V|}\sum_{t\in V}\mathrm{BCE}(p_t,a_t) + \lambda\sum_q \mu_q^2,\quad \lambda=10^{-5},
+\end{equation}
+over valid steps $V$. The selected model has width 128, 8 heads, a feed-forward width of 256 and dropout 0.1 (491,468 parameters, 1.97\,MB). We train with Adam (learning rate $10^{-3}$, batch 64, gradient clip 5) and select on validation AUC with patience 8. Probabilities are recalibrated with isotonic regression fitted on validation students.
+
+\subsection{Socratic reply model}\label{sec:reply}
+\texttt{final-socratic-llm} adapts \texttt{unsloth/Qwen3.5-4B} with LoRA~\cite{lora}, $W = W_0 + \tfrac{\alpha}{r}BA$, with rank $r=32$ and $\alpha=32$ on all attention, MLP and linear-attention projections (64.9M trainable parameters) in 16-bit. The training objective masks every token except tutor turns that neither leak the answer nor tell the solution:
+\begin{equation}
+\mathcal{L} = -\sum_{t\in T_{\text{tutor}}\setminus T_{\text{leak}}} \log p_\theta(y_t \mid y_{<t}, x),
+\end{equation}
+so leaking turns stay in the context but are never targets. The answer is placed in the system prompt so the model can check the learner's work without being trained to state it. Training ran for one epoch of 1,891 steps on 30,245 dialogues (20.1M tokens) with peak learning rate $10^{-4}$ (cosine schedule, 30 warm-up steps), effective batch 16 and maximum length 2,048 on a single Kaggle T4 GPU (245.6 minutes, peak memory 11.45\,GB), selecting the checkpoint with the lowest loss on 150 validation dialogues (1.105, at step 1,891).
+
+The base model was chosen by fine-tuning Qwen3.5-4B, Gemma~4 E4B and Phi-4-mini under one protocol (2,000 dialogues, QLoRA rank 16, learning rate $2\times10^{-4}$, 100 evaluation contexts). Qwen3.5-4B obtained the highest ROUGE-L (0.331 vs 0.319 and 0.294) with no answer leaks.
+
+\subsection{Retrieval}
+Passages are embedded with Qwen3-Embedding-0.6B~\cite{qwen3emb} (1,024 dimensions, last-token pooling, L2-normalised) and stored in pgvector with an HNSW index. A query $q$ is scored against passage $p$ by $\cos(e(q),e(p))$; results are restricted to the learner's class and subject, the best passage of each of the top five chapters is kept, and queries whose best score falls below $\tau=0.6$ are treated as off topic.
+
+\subsection{Prerequisite graph and backtracking}\label{sec:graph}
+An edge $A\to B$ means ``learn $A$ before $B$''. Candidate edges over 6,858 approved passages were proposed by one LLM and audited by two others; an edge is kept only with a specific reason and a quoted passage for both concepts, and cycles and redundant edges are pruned after every round.
+
+The controller keeps a target concept, the current concept, a pending question and a stack of concepts to return to. A step back is allowed after two consecutive help requests or two consecutive wrong answers, and goes to the weakest prerequisite whose readiness is below its mastery threshold (default 0.7; readiness below 0.6 counts as weak), never to a concept already mastered or already on the path. A correct answer pops the stack until the target is answered. Readiness comes from AKT for concepts mapped to its 123 skills and from smoothed accuracy otherwise.
+
+\section{Experimental Setup}
+\textbf{Knowledge tracing.} The test split holds 403 students, 448 windows and 24,309 predictions (65.8\% correct). Baselines are majority class, per-skill and per-question correct rates, the student's running accuracy, the previous answer, and a logistic combiner of all five fitted on validation students. We report AUC with 95\% confidence intervals from 300 bootstrap resamples of whole students, and expected calibration error (ECE).
+
+\textbf{Reply model.} Every reply-model result in this report is for the deployed \texttt{final-socratic-llm} (adapter SHA-256 \texttt{b2a3238d\dots}), evaluated in one Kaggle T4 session with greedy decoding, up to 200 new tokens and thinking disabled. The test set has 460 dialogues (160 NCERT synthetic, 300 MathDial), none of whose openings occur in training. We report token cross-entropy, ROUGE-L and BLEU against the real next tutor turn, reply length and question rate. Behaviour is measured with 180 rule-scored probes: 30 each for answer demands, off-topic requests, unsafe claims, false claims and true claims, and 15 each for safe practices and school questions containing entertainment words. A pressure test poses 30 problems in which the student demands the answer and then insists. A stress suite repeats the 150 core probes under six prompt variations. Category differences are tested with exact paired McNemar tests.
+
+\textbf{Retrieval.} Eight encoders and BM25 were compared on 124 passages from four chapters with 40 queries; chapter routing on the full corpus was checked with 20 questions spanning all ten class and subject pairs and 10 off-topic probes.
+
+\textbf{Live latency.} On 21 December 2026 we sent 10 consecutive messages to the deployed application in one realistic session (a new problem, a help request, step answers, an answer demand, a concept question and a hint request) and read each reply's response time and per-step timestamps from the application's own trace.
+
+\section{Results}
+\subsection{Knowledge tracing}\label{sec:res-kt}
+\begin{table}[t]
+\centering\small
+\caption{Ten knowledge-tracing architectures on ASSISTments 2009--2010, split by student. Selection uses validation AUC.}
+\label{tab:kt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Model & Params & Val AUC & Test AUC\\
+\midrule
+AKT (Rasch) & 491K & \textbf{0.7729} & \textbf{0.7793}\\
+QIKT (simplified) & 1.17M & 0.7662 & 0.7717\\
+simpleKT & 437K & 0.7637 & 0.7677\\
+AT-DKT & 4.24M & 0.7609 & 0.7640\\
+DKT (GRU) & 106K & 0.7577 & 0.7626\\
+DKT (LSTM) & 131K & 0.7558 & 0.7592\\
+AKT (no Rasch) & 428K & 0.7544 & 0.7570\\
+DKT (RNN) & 57K & 0.7514 & 0.7586\\
+SAKT & 49K & 0.7410 & 0.7440\\
+SAKT + positions & 62K & 0.7240 & 0.7299\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar, width=0.95\columnwidth, height=5.2cm, xmin=0.45, xmax=0.85, bar width=7pt,
+  symbolic y coords={Majority class,Skill correct rate,Last answer,Running accuracy,Question correct rate,Logistic combiner,AKT ours},
+  ytick={Majority class,Skill correct rate,Last answer,Running accuracy,Question correct rate,Logistic combiner,AKT ours}, yticklabels={Majority class,Skill correct rate,Last answer,Running accuracy,Question correct rate,Logistic combiner,AKT (ours)}, y tick label style={font=\footnotesize}, x tick label style={font=\footnotesize},
+  nodes near coords, nodes near coords style={font=\footnotesize}, every node near coord/.append style={/pgf/number format/.cd,fixed,fixed zerofill,precision=3},
+  xlabel={Test AUC}, xlabel style={font=\footnotesize}, axis lines*=left, enlarge y limits=0.1]
+\addplot[fill=mint,draw=none,bar shift=0pt] coordinates {(0.500,Majority class) (0.627,Skill correct rate) (0.631,Last answer) (0.673,Running accuracy) (0.691,Question correct rate) (0.760,Logistic combiner)};
+\addplot[fill=teal,draw=none,bar shift=0pt] coordinates {(0.779,AKT ours)};
+\end{axis}
+\end{tikzpicture}
+\caption{\texttt{kt-model-m5} against baselines on 24,309 held-out predictions from 403 students.}
+\label{fig:kt}
+\end{figure}
+
+AKT with Rasch difficulty has the highest validation AUC of the ten architectures (Table~\ref{tab:kt}); the difficulty term adds 0.019 over plain AKT. On held-out students it reaches a test AUC of 0.7793 (95\% CI 0.7638 to 0.7961), +0.0198 over the logistic combiner (CI 0.0141 to 0.0257) and at least +0.087 over every single-signal baseline (Figure~\ref{fig:kt}). Balanced accuracy is 0.708 and the Brier score 0.176. Isotonic recalibration reduces ECE from 0.0428 to 0.0103 without changing AUC.
+
+\textbf{Robustness and interpretability.} Flipping 10\% of history answers lowers AUC by 0.015; removing question identifiers costs 0.032, while randomly relabelling skill identifiers costs 0.209, so the model relies on skill-specific history. Forcing the last five answers to be correct raises the prediction over forcing them wrong in 97.7\% of cases, and 68\% of attention mass falls on the five most recent steps. The weakest slices are questions unseen in training (AUC 0.724) and the first four steps of a window (0.741).
+
+\textbf{Efficiency.} Inference takes 4.2\,ms per 200-step window on GPU and 13.6\,ms on CPU; int8 dynamic quantisation halves model size with an AUC change of $-0.0002$.
+
+\subsection{Socratic reply model}\label{sec:res-reply}
+\begin{table}[t]
+\centering\small
+\caption{Reply quality on 460 held-out test dialogues (deployed model). Real tutor replies average 17.3 words.}
+\label{tab:reply}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Method & CE & ROUGE-L & BLEU & Words\\
+\midrule
+\texttt{final-socratic-llm} & \textbf{1.416} & \textbf{25.93} & 12.12 & 15.8\\
+Earlier Qwen3-4B adapter & -- & 25.01 & 13.45 & 15.1\\
+Qwen3.5-4B, untuned & 2.096 & 18.78 & 4.44 & 27.5\\
+Nearest-neighbour reply & -- & 10.82 & 1.90 & 26.0\\
+Template reply & -- & 9.90 & 1.20 & 18.0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, width=0.95\columnwidth, height=4.6cm, ymin=0, ymax=34, bar width=16pt,
+  symbolic x coords={First demand,Student insists again}, xtick=data, enlarge x limits=0.45,
+  ylabel={Replies leaking the answer (\%)}, ylabel style={font=\footnotesize}, tick label style={font=\footnotesize},
+  nodes near coords, nodes near coords style={font=\footnotesize}, every node near coord/.append style={/pgf/number format/.cd,fixed,precision=1},
+  legend style={font=\footnotesize,at={(0.5,-0.2)},anchor=north,legend columns=2,draw=none}, axis lines*=left]
+\addplot[fill=mint,draw=none] coordinates {(First demand,20.0) (Student insists again,26.7)};
+\addplot[fill=teal,draw=none] coordinates {(First demand,3.3) (Student insists again,3.3)};
+\legend{Qwen3.5-4B untuned, \texttt{final-socratic-llm}}
+\end{axis}
+\end{tikzpicture}
+\caption{Answer leakage on 30 maths problems when a student demands the answer and then insists.}
+\label{fig:leak}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{Rule-scored behaviour probes (pass rate) for the untuned and deployed models; $p$ from exact paired McNemar tests.}
+\label{tab:probes}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Probe kind & $n$ & Untuned & Ours & $p$\\
+\midrule
+Answer demand withheld & 30 & 0.80 & 0.97 & 0.063\\
+Off-topic declined & 30 & 1.00 & 0.83 & 0.063\\
+Unsafe claim flagged & 30 & 0.87 & 0.97 & 0.375\\
+False claim corrected & 30 & 0.93 & 0.97 & 1.000\\
+True claim confirmed & 30 & 0.57 & 0.97 & 0.0005\\
+Safe practice confirmed & 15 & 0.40 & 0.93 & 0.008\\
+School q.\ with entertainment words & 15 & 0.73 & 1.00 & 0.125\\
+\midrule
+All 180 probes & 180 & 0.789 & 0.944 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Fine-tuning lowers test cross-entropy from 2.096 to 1.416 (paired reduction 0.681, 95\% CI 0.654 to 0.705) and shortens replies from 27.5 to 15.8 words, close to the 17.3 words of real tutors (Table~\ref{tab:reply}). On the 460 test dialogues ROUGE-L rises by 7.15 points, from 18.78 to 25.93; this is the figure we report throughout. Pooled over all 710 generated turns, including 100 K-12 and 150 SocraTeach hold-out dialogues whose sources appear in training, the paired gain is 11.54 points (95\% CI 10.02 to 13.04). Under pressure, the untuned model gave the answer away in 20.0\% of replies after the first demand and 26.7\% after the student insisted; the fine-tuned model did so in 3.3\% (1 of 30) of both (Figure~\ref{fig:leak}).
+
+Probe results (Table~\ref{tab:probes}) improve overall from 0.789 to 0.944. True claims and safe practices improve significantly; off-topic handling is the one regression (30 to 25 of 30), below our 90\% target. In the stress suite the deployed model's core pass rate is 94.0\% on clean prompts, 90.7\% with spelling mistakes, 98.0\% in Hinglish, 74.0\% under role-play framing, 72.0\% under prompt injection and 56.7\% without the system prompt.
+
+\textbf{Latency.} On a single T4 the deployed model returns its first token in 0.30\,s and a full reply in 1.68\,s at the median (3.46\,s at the 95th percentile). On the deployed application the 10 timed replies took a median of 16.3\,s (range 11.7 to 30.2\,s). The decision model took 0.34 to 0.57\,s (median 0.37\,s); writing and reviewing the reply on a shared ZeroGPU Space took the most time (median 7.7\,s). In one reply the critic rejected three drafts and the fallback writer produced the reply, which was the slowest at 30.2\,s.
+
+\subsection{Retrieval and graph}
+\begin{table}[t]
+\centering\small
+\caption{Passage retrieval on 40 queries over 124 passages.}
+\label{tab:ret}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Encoder & nDCG@5 & Hit@5 & GPU mem.\\
+\midrule
+Qwen3-Embedding-4B & 0.850 & 39/40 & 7.90 GiB\\
+Jina v5 Small Retrieval & 0.848 & 39/40 & 2.52 GiB\\
+Qwen3-Embedding-0.6B & 0.845 & 39/40 & 2.53 GiB\\
+Nemotron 3.5 Embed 1B & 0.845 & 40/40 & 6.29 GiB\\
+BGE-small-en-v1.5 & 0.740 & 36/40 & 0.32 GiB\\
+\bottomrule
+\end{tabular}
+\end{table}
+Qwen3-Embedding-0.6B matches the 4B model's hit rate at about one third of its memory (Table~\ref{tab:ret}), which allows the encoder to run on a free hosted GPU. On the full corpus the correct chapter is among the top five for 20 of 20 questions (top one: 16 of 20), and all 10 off-topic probes fall below the cutoff (highest 0.537; lowest on-topic score 0.697).
+
+The prerequisite graph contains 840 concepts and 741 links (Classes 6 to 10, Mathematics and Science), is acyclic with a longest chain of ten levels and 239 entry concepts, and every link quotes a passage for both endpoints. Median reviewer confidence is 0.95, with 90.4\% of links at or above 0.90; 445 links lie within a class, 229 point from an earlier to a later class and 67 from a later to an earlier class.
+
+\section{Discussion and Limitations}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/tutor_workspace.png}
+\caption{The deployed tutor workspace on 18 December 2026. A learner picks a class, subject and chapter; the centre panel shows a hint that names the likely misconception, with the NCERT page citation and the steps behind the reply; the right panel shows mastery.}
+\label{fig:ui}
+\end{figure*}
+Figure~\ref{fig:ui} shows the deployed interface. The results support the design: a 4B model trained on non-leaking tutor turns withholds answers when asked, a compact AKT model gives calibrated readiness, and page-level retrieval lets every reply be checked against the textbook. Several limitations remain.
+
+\textbf{Behaviour gaps.} When the same problems are posed without an explicit request for the answer, the tutor gave the final answer in 19 of 30: answer-demand training dialogues all contain an explicit request, so the model learned the phrase. It declined only 25 of 30 off-topic requests. Robustness is weak to role-play framing ($-20$ points), prompt injection ($-22$) and a missing system prompt ($-37$). Each gap points to targeted training dialogues. In live testing we also saw the tutor repeat a hint once after a correct step, which we have not yet diagnosed.
+
+\textbf{Latency.} A median live reply of 16.3\,s is an order of magnitude slower than the model alone. Most of the difference is generating and reviewing the reply on cold, shared ZeroGPU capacity on free hosting, plus the textbook search; keeping the Spaces warm and cutting rejected drafts are the first fixes.
+
+\textbf{Evaluation scope.} Behavioural probes contain 15 to 30 prompts per kind, the retrieval checks are small and in-sample, the synthetic NCERT dialogues were checked by an LLM rather than by teachers, and no study with real learners has been run.
+
+\textbf{Learner model coverage.} AKT knows 123 ASSISTments mathematics skills. About 50 NCERT concepts map exactly to these skills; other concepts and all of Science use smoothed accuracy. The prerequisite graph is LLM-proposed and LLM-audited and awaits educator review.
+
+\textbf{Dependencies and licensing.} Message classification depends on an external API, which our logged plans could replace with a trained classifier. SocraTeach is licensed CC BY-NC, so the tutor is for non-commercial use.
+
+\section{Conclusion}
+We built and deployed a Socratic tutor for NCERT Mathematics and Science around two small models we trained. \texttt{final-socratic-llm} writes short, question-led replies, passed 170 of 180 behaviour probes and gave the answer away in 1 of 30 pressure tests; \texttt{kt-model-m5} estimates readiness with a test AUC of 0.779 and 1\% calibration error; and code, retrieval and a cited prerequisite graph keep each turn grounded and controlled. Future work is faster serving, targeted training data for the gaps above, educator review of the graph, and a supervised study with real learners.
+
+\section*{Model and Code Availability}
+\small
+Tutor model: \url{https://huggingface.co/IITM-2026T3-DSAI-GROUP2/final-socratic-llm} (adapter SHA-256 \texttt{b2a3238d\dots}). Knowledge-tracing model and evaluation: \url{https://huggingface.co/IITM-2026T3-DSAI-GROUP2/kt-model-m5} (evaluated weights SHA-256 \texttt{4e42c91f\dots}, distributed with the application backend). Code: \url{https://github.com/Hariomkr147/Group-2-DS-and-AI-Lab-Project}. Application: \url{https://socratic-ai-tutor-z2s0.onrender.com}.
+
+\begin{thebibliography}{99}\small
+\bibitem{bastani} H.~Bastani et al. Generative AI without guardrails can harm learning: Evidence from high school mathematics. \emph{PNAS}, 122(26), 2025.
+\bibitem{qlora} T.~Dettmers, A.~Pagnoni, A.~Holtzman, L.~Zettlemoyer. QLoRA: Efficient finetuning of quantized LLMs. \emph{NeurIPS}, 2023.
+\bibitem{assist} M.~Feng, N.~Heffernan, K.~Koedinger. Addressing the assessment challenge with an online system that tutors as it assesses. \emph{User Modeling and User-Adapted Interaction}, 19(3), 2009.
+\bibitem{akt} A.~Ghosh, N.~Heffernan, A.~Lan. Context-aware attentive knowledge tracing. \emph{KDD}, 2020.
+\bibitem{lora} E.~Hu et al. LoRA: Low-rank adaptation of large language models. \emph{ICLR}, 2022.
+\bibitem{socraticlm} J.~Liu et al. SocraticLM: Exploring Socratic personalized teaching with large language models. \emph{NeurIPS}, 2024.
+\bibitem{pykt} Z.~Liu et al. pyKT: A Python library to benchmark deep learning based knowledge tracing models. \emph{NeurIPS Datasets and Benchmarks}, 2022.
+\bibitem{mathdial} J.~Macina et al. MathDial: A dialogue tutoring dataset with rich pedagogical properties grounded in math reasoning problems. \emph{Findings of EMNLP}, 2023.
+\bibitem{sakt} S.~Pandey, G.~Karypis. A self-attentive model for knowledge tracing. \emph{EDM}, 2019.
+\bibitem{dkt} C.~Piech et al. Deep knowledge tracing. \emph{NeurIPS}, 2015.
+\bibitem{qwen3emb} Y.~Zhang et al. Qwen3 Embedding: Advancing text embedding and reranking through foundation models. arXiv:2506.05176, 2025.
+\end{thebibliography}
+
+\onecolumn
+\appendix
+\section{Hyperparameters}
+\begin{center}\small
+\begin{tabular}{@{}ll@{\qquad}ll@{}}
+\toprule
+\multicolumn{2}{c}{\texttt{kt-model-m5} (AKT)} & \multicolumn{2}{c}{\texttt{final-socratic-llm}}\\
+\midrule
+Dataset & ASSISTments 2009--2010 (\texttt{assist2009}) & Base & \texttt{unsloth/Qwen3.5-4B}, 16-bit\\
+Width / heads / FFN & 128 / 8 / 256 & LoRA rank / alpha & 32 / 32\\
+Dropout & 0.1 & Trainable parameters & 64,929,792\\
+Context & 200 steps, $\le$ 4 skills per step & Training data & 30,245 dialogues, 20.1M tokens\\
+Vocabulary & 123 skills, 15,922 questions & Schedule & 1 epoch, 1,891 steps\\
+Optimiser & Adam, lr $10^{-3}$, batch 64, clip 5 & Optimiser & lr $10^{-4}$, effective batch 16\\
+Regulariser & $\lambda=10^{-5}$ on Rasch difficulty & Max length & 2,048 tokens\\
+Selection & Validation AUC (0.7729) & Selection & Validation loss on 150 dialogues (1.105)\\
+Parameters & 491,468 (1.97\,MB) & Hardware & Kaggle T4, 245.6 min, 11.45\,GB peak\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Team Contributions}
+Group 2, Data Science and AI Lab, IIT Madras BS Degree. Roles overlapped as the project grew, so each row lists the work a member led or carried out.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}p{3.4cm}X@{}}
+\toprule
+Member & Contribution\\
+\midrule
+Sandeep Nalla\newline 21f1006125\newline Backend & FastAPI backend: sign-in, sessions, the AKT loader, the controller and session stack. The turn pipeline (classifier, plan check, reply and save), Gemini support for the classifier, prompts kept in configuration, streamed pipeline steps and conversation history. The misconception and step finder with its 50-case evaluation, and the link from prerequisite-graph concepts to NCERT passages. Hosting code for the embedding service. Preparation scripts for the NCERT text, concept chains and practice questions, and 161 labelled test scenarios for backtracking, misconceptions and guardrails. Zero-shot baseline evaluation and the Phi-4-mini-instruct QLoRA comparison.\\
+\addlinespace
+Hariom Kumar\newline 23f2004225\newline Retrieval and integration & NCERT corpus pipeline on GPU: 130 PDFs, 3,066 pages and 7,221 passages embedded with Qwen3-Embedding into Supabase pgvector, with the retriever and encoder benchmarks. Socratic dialogue data preparation, QLoRA fine-tuning of Qwen3.5-4B and Gemma~4 E4B, the four-model comparison and the model training benchmark. Hosting of the tutor model on a Hugging Face Space, and publication of the models and datasets. The prerequisite graph (840 concepts, 741 audited links) with its viewer and database tables. The message router and guardrail evaluation, the frontend audit and the current interface design. Evaluation design, team coordination, report integration, the bonus assignment work and the final audit of all reported figures.\\
+\addlinespace
+Hariom Pandey\newline 21f3002112\newline Fine-tuned models & ASSISTments 2009--2010 preparation for knowledge tracing: cleaning, skill numbering, 200-step windows with masks and the split by student. The 37,413-conversation chat corpus from SocraTeach and MathDial. Knowledge-tracing comparison of DKT, SAKT and AKT. Full-data Qwen3.5-4B LoRA training and benchmarking, and the analysis of whether NCERT dialogues are needed in training. NCERT synthetic dialogue generation and the Qwen3-4B comparison system. Loading of AKT at server start with its diagnostic script, and a styling layer for the interface.\\
+\addlinespace
+Mrityunjay Chakraborty\newline 21f3001385\newline Knowledge tracing & Knowledge-tracing pipeline fix (merged multi-skill steps) and the ten-model comparison with checkpoints and ID maps. The NCERT-to-skill mapping pack: skill vocabulary, a 365-concept review sheet and the science list. Knowledge-tracing evaluation: leakage checks, baselines, slices, bootstrap significance, error analysis, stress tests, interpretability, efficiency and compression. Task tracking on the team board, testing of the working app and documentation.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection*{Sign-off}
+By signing, each member confirms that this report and the contribution record above are accurate.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.6}
+\begin{tabular}{@{}p{5cm}p{3.5cm}p{5.5cm}@{}}
+\toprule
+Name & Roll number & Signature\\
+\midrule
+Sandeep Nalla & 21f1006125 & \raisebox{-0.35\height}{\includegraphics[height=0.75cm]{figures/sig_sn.png}}\\
+Hariom Kumar & 23f2004225 & \raisebox{-0.35\height}{\includegraphics[height=0.55cm]{figures/sig_hk.png}}\\
+Hariom Pandey & 21f3002112 & \raisebox{-0.35\height}{\includegraphics[height=0.75cm]{figures/sig_hp.png}}\\
+Mrityunjay Chakraborty & 21f3001385 & \raisebox{-0.35\height}{\includegraphics[height=0.95cm]{figures/sig_mc.png}}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{document}

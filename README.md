@@ -36,13 +36,13 @@ flowchart LR
 
 | Component | What it is | Result |
 |---|---|---|
-| Reply model | [`final-socratic-llm`](https://huggingface.co/IITM-2026T3-DSAI-GROUP2/final-socratic-llm): Qwen3.5-4B + LoRA (rank 32), trained on 30,245 tutoring dialogues with loss only on tutor turns that do not reveal the answer | Answer leaks under repeated pressure 60% → 0%; replies 28 → 16 words (real tutors 17); p95 reply time 2.3 s on a T4 |
+| Reply model | [`final-socratic-llm`](https://huggingface.co/IITM-2026T3-DSAI-GROUP2/final-socratic-llm): Qwen3.5-4B + LoRA (rank 32), trained on 30,245 tutoring dialogues with loss only on tutor turns that do not reveal the answer | Answer leaks under repeated pressure 26.7% → 3.3% (8 → 1 of 30); 180 behaviour probes 79% → 94%; replies 27.5 → 15.8 words (real tutors 17.3); ROUGE-L +7.15 on 460 test dialogues |
 | Learner model | [`kt-model-m5`](https://huggingface.co/IITM-2026T3-DSAI-GROUP2/kt-model-m5): AKT with Rasch difficulty, trained on ASSISTments 2009–2010 | Test AUC 0.779, best of ten architectures and above six baselines; calibration error 1% after isotonic scaling |
 | Retrieval | 130 NCERT PDFs → 7,221 passages, Qwen3-Embedding-0.6B in PostgreSQL pgvector | Right chapter in the top five for 20 of 20 test questions; 10 of 10 off-topic questions turned away |
 | Prerequisite graph | LLM-proposed, LLM-audited "learn this first" links, each quoting a textbook passage for both concepts | 840 concepts, 741 links, no cycles |
 | Message classifier & critic | Gemini Decision 2 (`gemini-decision-2` via Decisions API, zero output tokens) with `gemini-3.5-flash-lite` fallback for low-confidence grading (`< 0.65`) and reply recovery | Replaces JSON-text classification with calibrated probabilities; falls back to rules if invalid |
 
-Behaviour results come from the evaluation adapter trained with the same recipe on 15,765 dialogues; `final-socratic-llm` uses the full data and reaches a lower validation loss (1.105 vs 1.125). Known gaps: the tutor solves 9 of 10 plain problems when no one asks for the answer, rejects 8 of 30 true statements, over-refuses role-play framing, and is weaker in Hinglish. Details are in the [technical report](docs/milestone-6/Socratic_AI_Tutor_Technical_Report.pdf).
+All tutor results are for the deployed `final-socratic-llm` (16-bit, one epoch of 1,891 steps, validation loss 1.105). Replies on the deployed app take a median 16.3 s (10 timed replies, 21 December 2026), of which the Gemini Decision 2 planner takes about 0.4 s; the model alone needs 1.7 s on a T4. Known gaps: the tutor gives the final answer on 19 of 30 plain problems when no one asks for it, declines only 25 of 30 off-topic requests, and loses about 20 points under role-play framing or prompt injection. Details are in the [technical report](docs/milestone-6/Socratic_AI_Tutor_Technical_Report.pdf).
 
 ## Tech stack
 
@@ -76,7 +76,7 @@ npm run dev
 Sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD` from `backend/.env`. Set `TUTOR_VERSION=v2`, `NCERT_ENABLED=1` and the model and Gemini settings to use the full NCERT pipeline. The [developer guide](docs/milestone-6/Developer_Guide.md) lists every setting, the API, and how to reproduce the data and models.
 
 ```bash
-cd backend && uv run pytest -q    # 468 passed, 1 skipped
+cd backend && uv run pytest -q    # 515 tests; 66 v2 tests still need their stubs updated for the decision model
 ```
 
 ## Repository layout
