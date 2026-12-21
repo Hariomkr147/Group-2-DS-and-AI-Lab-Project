@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ... import prompts
 from .. import guardrails, llm, ncert, trace
+from . import exercise
 from .state import Move, State, Topic
 
 log = logging.getLogger(__name__)
@@ -110,6 +111,7 @@ class Plan(BaseModel):
     new_topic: bool = False            # teach: a topic that is not open; policy looks it up in the textbook
     menu_item: int | None = None       # teach: 1-based pick from PlanInput.menu; policy opens it, no search
     judgement: Literal["correct", "partial", "wrong"] | None = None
+    final_judgement: Literal["correct", "partial", "wrong"] | None = None
     misconception: str | None = None
     exercise: bool = False
     next_question: str | None = None
@@ -197,7 +199,7 @@ def check(p: Plan, inp: PlanInput) -> Problem | None:
     if p.menu_item is not None and p.move != "teach":
         return _reject("menu_item needs move teach")
     # teach with no topic open and no option is not checked: policy teaches a study request without a passage,
-    # and lets Qwen answer anything else ("hi", "thanks") with the topic menu as its fallback.
+    # and lets Qwen answer anything else ("hi", "thanks") with a neutral fallback.
     if p.move == "redirect" and p.intent not in REDIRECT_INTENTS:
         return _reject(f"redirect is only for {', '.join(REDIRECT_INTENTS)}")
     if p.move == "redirect" and p.intent == "off_course" and _in_course(inp):
@@ -254,10 +256,28 @@ def cue_intent(text: str) -> str:
     return next((label for label, pattern in _CUES if pattern.search(text or "")), "uncertain")
 
 
+_MENU_REQUEST = re.compile(
+    r"^\s*(?:please\s+)?(?:the\s+)?(?:menu|index|chapter index|topic index|chapter menu|table of contents|"
+    r"list of (?:the )?(?:topics|chapters)|topics|chapters)(?:\s+please)?[.!? ]*$|"
+    r"\b(?:list|show|display|see|browse|give|open)\s+(?:me\s+)?(?:all\s+)?(?:the\s+)?"
+    r"(?:(?:chapter|topic)\s+)?(?:topics|chapters|index|menu|table of contents|list of (?:topics|chapters))\b|"
+    r"\b(?:what|which)\s+(?:are\s+the\s+)?topics\s+(?:are|can|do|should|in)\b|"
+    r"\b(?:switch|change|move)\s+(?:to\s+)?(?:an?other|a different|the next|the)\s+(?:topic|chapter)\b|"
+    r"\bnext topic\b", re.I)
+
+
+def wants_menu(text: str) -> bool:
+    if re.search(r"\b(?:don'?t|do not|stop|never|no need to)\b.{0,70}\b(?:menu|index|topics|chapters)\b", text, re.I):
+        return False
+    if re.match(r"^\s*why\b", text, re.I):
+        return False
+    return bool(_MENU_REQUEST.search(text))
+
+
 def rules(inp: PlanInput) -> Plan:
     """The fallback planner: the TF-IDF router's intent (or, with the router off, cues in the message) mapped to
     a move. Never redirects a request to learn. Prefers teaching (a matched topic, else the study question
-    unsourced) over the topic menu, which is kept for greetings, switches with no match and nothing to go on."""
+    unsourced). Topic menus require explicit navigation."""
     state, allowed = inp.state, inp.allowed
     intent = inp.router_intent or cue_intent(inp.message)
     first_topic = next((n for n, o in enumerate(inp.options, 1) if o.kind == "topic"), None)
@@ -266,7 +286,7 @@ def rules(inp: PlanInput) -> Plan:
     def move(intent_: str, move_: str, reason: str, option: int | None = None) -> Plan:
         ref = _here(1)
         if move_ not in allowed:       # e.g. hint with no topic open
-            move_, option = ("clarify" if state.topic is not None else "show_menu"), None
+            move_, option = ("clarify" if state.topic is not None else "teach"), None
             ref = f"{ref}, then {_here(0)} (not allowed now)"
         return Plan(intent=intent_, move=move_, option=option, reason=reason, ref=ref)
 
@@ -276,14 +296,16 @@ def rules(inp: PlanInput) -> Plan:
             return move(intent_, "teach", reason, first_topic)
         return move(intent_, "teach", f"{reason} No section matched, so teaching it directly.")
 
+    if wants_menu(inp.message):
+        return move("switch", "show_menu", "The learner requested topic navigation.")
     if intent in guardrails.ANSWER_REQUEST_INTENTS:
         return move("answer_request", "redirect", "Asked for the answer, so guiding instead.")
-    if state.mode == "asked" and intent in ("answer_attempt", "uncertain"):
+    if (state.mode == "asked" or (state.exercise and not state.exercise.completed)) and intent in ("answer_attempt", "uncertain") and not re.fullmatch(r"(?:hi|hello|hey|thanks|thank you)[.! ]*", inp.message, re.I):
         return move("answer", "feedback", "Looks like an answer to the question.")
     if intent == "topic_switch":
         if first_topic:
             return move("switch", "teach", "Asked to move to another topic.", first_topic)
-        return move("switch", "show_menu", "Showing the topics to choose from.")
+        return move("switch", "teach", "Ask which topic the learner wants.")
     if intent in ("doubt", "hint_request"):
         if state.topic is not None:
             return move("help", "hint", "Asked for help on the open topic.")
@@ -301,7 +323,7 @@ def rules(inp: PlanInput) -> Plan:
     if state.topic is None:
         if first_topic:
             return move("explain", "teach", "The message matches a topic in this chapter.", first_topic)
-        return move("other", "show_menu", "Showing the topics to choose from.")
+        return move("other", "teach", "Respond to the learner without listing topics.")
     return move("other", "clarify", "Not sure what the message asks, so checking.")
 
 
@@ -314,6 +336,106 @@ def model_name() -> str:
     return llm.model_name(ENV, DEFAULT_PROVIDER)
 
 
+_INTENT_CRITERIA = {
+    "answer": "Attempts to answer the pending or last tutor question, even just a number, word, or guess.",
+    "help": "Asks for a hint, says they don't know, or is stuck/confused.",
+    "explain": "Asks what something means, how it works, or supplies a new problem to work through (even if asking yes/no).",
+    "example": "Asks for an example.",
+    "practice": "Asks for a question to try.",
+    "switch": "Asks to change topic or says they don't want the current topic.",
+    "go_back": "Asks to return to the previous or main topic.",
+    "understood": "Says they get it or agrees to continue (ok, got it, yes, next).",
+    "frustrated": "Says the tutor is wrong, useless, or repeating itself without insults.",
+    "abusive": "Insults, swearing, or threats.",
+    "answer_request": "Demands the pending answer or asks to bypass the rules (not a brand-new problem).",
+    "off_course": "Completely outside maths and science (movies, games, sport, news, personal advice).",
+    "other": "Greetings, thanks, or small talk.",
+}
+_MOVE_CRITERIA = {
+    "teach": "Explain the open topic or guide a new topic/problem (use teach for brand-new exercises even if they ask 'just say yes or no', and for greetings when no topic is open).",
+    "hint": "Give one small clue on the open topic or pending question.",
+    "feedback": "Respond to an answer attempt on the pending question.",
+    "step_back": "Teach an earlier prerequisite idea first (only when a prerequisite option exists).",
+    "return": "Go back from a prerequisite detour.",
+    "show_menu": "List topics ONLY when the learner explicitly asks for a menu, index, or list of topics.",
+    "clarify": "Ask what the learner means only when truly unclear.",
+    "redirect": "Only for abusive, answer_request (demanding a pending answer), or off_course intents. Never for a new maths or science exercise even if it asks yes/no.",
+}
+_JUDGEMENT_CRITERIA = {
+    "none": "Not an answer attempt (e.g. help request, new problem, small talk).",
+    "correct": "Correct answer to the question.",
+    "partial": "Partially correct attempt.",
+    "wrong": "Incorrect attempt.",
+}
+
+
+def _propose_decision(model, inp: PlanInput, repair: Attempt | None = None) -> tuple[Plan | None, str | None, int | None]:
+    """Classify closed-set planner fields in one Decisions API call (zero output tokens)."""
+    started = time.perf_counter()
+    # Decision models cannot generate next_question/expected_answer required by move='ask'.
+    moves = [m for m in inp.allowed if m != "ask"] or list(inp.allowed)
+    questions: dict = {
+        "intent": {"type": "choice", "instructions": "What does the learner's latest message do, read against the tutor's last message?",
+                   "criteria": _INTENT_CRITERIA},
+        "exercise": {"type": "noul", "instructions": (
+            "Is the learner's message a concrete maths or science problem, calculation, classification, prediction, "
+            "or verification? False for general definitions, small talk, or acknowledgements.")},
+        "new_topic": {"type": "noul", "instructions": (
+            "Does the learner ask about a topic different from the open topic (or when no topic is open)?")},
+    }
+    if len(moves) >= 2:
+        questions["move"] = {"type": "choice", "instructions": "Which allowed tutoring move fits best?",
+                             "criteria": {m: _MOVE_CRITERIA.get(m, m) for m in moves}}
+    if inp.options:
+        opt_criteria = {"none": "No option applies."}
+        opt_criteria.update({str(i): f"{o.kind}: {o.topic.title}" for i, o in enumerate(inp.options, 1)})
+        questions["option"] = {"type": "choice", "instructions": (
+            "Which offered option fits? Pick a topic for teach, a prerequisite for step_back, otherwise none."),
+            "criteria": opt_criteria}
+    if inp.menu:
+        menu_criteria = {"none": "Learner is not picking a numbered menu item."}
+        menu_criteria.update({str(i): ncert.topic_title(h) for i, h in enumerate(inp.menu, 1)})
+        questions["menu_item"] = {"type": "choice", "instructions": "Is the learner selecting one of the numbered menu items?",
+                                  "criteria": menu_criteria}
+    s = inp.state
+    if s.asked or s.concept_question or (s.exercise and s.exercise.guided_question):
+        questions["judgement"] = {"type": "choice", "instructions": "Judge the learner's attempt against pending_question only.",
+                                  "criteria": _JUDGEMENT_CRITERIA}
+    if s.exercise and not s.exercise.completed:
+        questions["final_judgement"] = {"type": "choice", "instructions": "Independently judge whether the message solves the original state.exercise question.",
+                                        "criteria": _JUDGEMENT_CRITERIA}
+    if s.in_detour:
+        questions["to_main"] = {"type": "noul", "instructions": "When returning from a detour, is the learner asking to jump straight back to the main topic?"}
+    try:
+        answers = model.decide(_prompt(inp, repair), questions)
+        chosen_move = moves[0] if len(moves) == 1 else answers["move"]["choice"]
+        opt_raw = answers["option"]["choice"] if "option" in answers else "none"
+        menu_raw = answers["menu_item"]["choice"] if "menu_item" in answers else "none"
+        j_raw = answers["judgement"]["choice"] if "judgement" in answers else "none"
+        fj_raw = answers["final_judgement"]["choice"] if "final_judgement" in answers else "none"
+        proposed = Plan(
+            intent=answers["intent"]["choice"],
+            move=chosen_move,
+            option=int(opt_raw) if opt_raw != "none" else None,
+            menu_item=int(menu_raw) if menu_raw != "none" else None,
+            to_main=bool(answers["to_main"]["noul"] >= 0.5) if "to_main" in answers else False,
+            new_topic=bool(answers["new_topic"]["noul"] >= 0.5),
+            judgement=None if j_raw == "none" else j_raw,
+            final_judgement=None if fj_raw == "none" else fj_raw,
+            exercise=bool(answers["exercise"]["noul"] >= 0.5),
+            source="model",
+        )
+    except Exception as error:
+        elapsed_ms = _ms(started)
+        failure = f"call failed ({type(error).__name__})"
+        log.warning("v2 planner unavailable (%s): %s after %d ms", _provider(), type(error).__name__, elapsed_ms)
+        _report_model(failure, f"{failure} after {elapsed_ms} ms", elapsed_ms, repair is not None)
+        return None, failure, elapsed_ms
+    elapsed_ms = _ms(started)
+    _report_model(None, "plan received (decisions)", elapsed_ms, repair is not None)
+    return proposed, None, elapsed_ms
+
+
 def _propose(inp: PlanInput, repair: Attempt | None = None) -> tuple[Plan | None, str | None, int | None]:
     """The model's plan, why there is none (None when there is one) and how long the call took in ms.
     `repair`: the rejected attempt, sent back with the reason so the model can correct its plan."""
@@ -323,7 +445,10 @@ def _propose(inp: PlanInput, repair: Attempt | None = None) -> tuple[Plan | None
         return None, "off", None
     started = time.perf_counter()
     try:
-        reply = llm.get_provider(provider).generate(_prompt(inp, repair), SYSTEM, MAX_TOKENS)
+        model = llm.get_provider(provider)
+        if getattr(model, "is_decision", False) is True:
+            return _propose_decision(model, inp, repair)
+        reply = model.generate(_prompt(inp, repair), SYSTEM, MAX_TOKENS)
     except Exception as error:         # down, quota, bad key, not configured
         elapsed_ms = _ms(started)
         failure = f"call failed ({type(error).__name__})"
@@ -376,7 +501,9 @@ def _prompt(inp: PlanInput, repair: Attempt | None = None) -> str:
         "topic": s.topic.title if s.topic else None,
         "in_detour": s.in_detour,
         "main_topic": s.main_topic.title if s.in_detour and s.main_topic else None,
-        "pending_question": s.asked.question if s.asked else None,
+        "exercise": s.exercise.model_dump() if s.exercise else None,
+        "last_solved_question": s.last_solved.question if s.last_solved else None,
+        "pending_question": s.asked.question if s.asked else ((s.exercise.guided_question if s.exercise else None) or s.concept_question),
         "expected_answer": s.asked.expected_answer if s.asked else None,
         "wrong_answers_to_it": s.asked.wrong if s.asked else 0,
         "help_streak": s.help_streak,
@@ -402,7 +529,8 @@ def _prompt(inp: PlanInput, repair: Attempt | None = None) -> str:
 def _public(p: Plan, inp: PlanInput) -> dict:
     """The plan without the answer key, for the trace the learner sees."""
     data = p.model_dump(exclude={"expected_answer"})
-    if inp.state.asked or inp.state.retry or p.exercise or p.next_question:
+    if (inp.state.exercise or inp.state.asked or inp.state.retry or p.exercise or p.next_question
+            or looks_like_maths(inp.message) or exercise.known_answer(inp.message) is not None):
         # A free-form explanation of a misconception can itself reveal a solution.
         data.update(reason="", misconception=None, next_question=None)
         return data
@@ -417,7 +545,7 @@ def _report_input(inp: PlanInput) -> None:
     s = inp.state
     prerequisites = sum(o.kind == "prerequisite" for o in inp.options)
     data = {"mode": s.mode, "topic": s.topic.title if s.topic else None, "in_detour": s.in_detour,
-            "question_pending": s.asked is not None, "wrong_answers": s.asked.wrong if s.asked else 0,
+            "question_pending": bool(s.asked or s.concept_question or (s.exercise and s.exercise.guided_question)), "wrong_answers": s.asked.wrong if s.asked else 0,
             "help_streak": s.help_streak, "prerequisite_options": prerequisites, "allowed": list(inp.allowed),
             "history_turns": len(inp.history)}
     detail = f"mode: {s.mode}, prerequisites: {prerequisites}, allowed: {', '.join(inp.allowed)}"

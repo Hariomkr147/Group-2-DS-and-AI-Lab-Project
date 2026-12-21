@@ -5,7 +5,7 @@
     gather -> plan -> apply -> respond   (policy.py, planner.py, responder.py)
     save             -> state, the two turns and the learner's saved place
 
-No conversation memory: the reply writer sees the topic, the move and the message only.
+The writer sees the current exercise and, when configured, recent conversation history.
 
 Course-pack sessions (not NCERT) stay on v1.
 """
@@ -57,7 +57,7 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
     intent = scope = None
     if move is None and router_enabled():
         intent, scope = guardrails.classify_input(db, session, text, None)
-        move = _guard(intent)
+        # A diagnostic signal, never a source of canned replies.
     history = ()                                           # the recent chat, read once for the planner and the reply
     if move is None:
         move = _offered_reply(st, offered, text)
@@ -68,6 +68,9 @@ def handle_message(db: Session, session: SessionRow, text: str, new_topic: bool 
         history = gathered.inp.history
         plan = planner.plan(gathered.inp, session.id)
         move = practice.apply(db, session, st, plan, gathered)
+    elif not history and not new_topic:
+        history = state_mod.recent_turns(db, session)
+    move.scope = state_mod.scope(session)
     reply = responder.respond(st, move, text, history)
     _save(db, session, st, text, reply)
     return reply
@@ -95,10 +98,10 @@ def _side_panel(db: Session, session: SessionRow, st: State, text: str, topic_he
     if what is None:
         return None
     if passage is None:
-        return Move(Action.ASK, fixed=f"I couldn't open {what} right now. Pick a topic from the chapter list.")
+        return Move(Action.ASK, intent="retrieval_unavailable", brief=f"The selected {what} could not be retrieved. Offer to help with the topic directly; do not invent a source.")
     st.open_topic(Topic.from_passage(passage))
     trace.emit("lesson", "Side panel", f"opened “{st.topic.title}”")
-    return Move(Action.EXPLAIN, passage=passage, mode="explain",
+    return Move(Action.EXPLAIN, passage=passage, mode="explain", intent="concept",
                 brief="The learner picked this topic. Introduce it in two or three plain sentences.")
 
 
@@ -106,19 +109,18 @@ def _resume(db: Session, session: SessionRow, st: State) -> Move:
     """Reopen the topic and detour saved from the learner's earlier session."""
     saved = db.get(LearnerStateRow, (session.learner_id, session.course_id))
     if not (saved and saved.topic and saved.session_id != session.id):
-        return Move(Action.ASK, fixed="There's no saved place from an earlier chat to pick up. "
-                                      "Pick a topic or ask a question.")
+        return Move(Action.ASK, intent="conversation", brief="No earlier topic is saved. Briefly explain that the learner can start a topic or ask a question.")
     st.open_topic(Topic.model_validate(saved.topic))
     st.stack = [Topic.model_validate(t) for t in saved.stack or []]
     passage = policy.passage_of(st.topic)
     if passage is None:
         st.topic, st.stack, st.mode = None, [], "choosing"
-        return Move(Action.ASK, fixed="I couldn't reopen that topic. Pick it from the chapter list.")
+        return Move(Action.ASK, intent="retrieval_unavailable", brief="The previous topic could not be retrieved. Ask the learner which idea to continue.")
     trace.emit("lesson", "Learner state", f"resumed “{st.topic.title}” from an earlier session")
     lead = f"Picking up where you left off: “{st.topic.title}”. "
     if st.stack:
         lead += f"We stepped back here from “{st.stack[-1].title}”. "
-    return Move(Action.ADVANCE, passage=passage, mode="explain", lead=lead,
+    return Move(Action.ADVANCE, passage=passage, mode="explain", intent="resume",
                 brief="The learner is back after a break. Recap the idea in two sentences.")
 
 
@@ -128,14 +130,14 @@ def _offered_reply(st: State, offered: Topic | None, text: str) -> Move | None:
     if offered is None:
         return None
     if v1.DECLINE.fullmatch(text):
-        return Move(Action.ASK, fixed="Okay. Which topic do you mean? You can name the chapter or the topic.")
+        return Move(Action.ASK, intent="clarify", brief="The previous topic suggestion was declined; ask which topic the learner means.")
     if v1.AGREE.fullmatch(text) or socratic.choose_option(text, st.last_reply, [offered.title]) == 1:
         passage = policy.passage_of(offered)
         if passage is None:
-            return Move(Action.ASK, fixed="I couldn't open that topic right now. Pick a topic from the chapter list.")
+            return Move(Action.ASK, intent="retrieval_unavailable", brief="The confirmed topic could not be retrieved. Offer to explain it from general school knowledge.")
         st.open_topic(offered)
         trace.emit("lesson", "Match confidence", f"the learner confirmed “{offered.title}”")
-        return Move(Action.EXPLAIN, passage=passage, mode="explain",
+        return Move(Action.EXPLAIN, passage=passage, mode="explain", intent="concept",
                     brief="The learner confirmed this topic. Introduce it in two or three plain sentences.")
     return None
 
@@ -145,7 +147,8 @@ def _guard(intent: str) -> Move | None:
     including abuse and off-course messages, is read by the planner, which can only redirect those three."""
     if intent in guardrails.ANSWER_REQUEST_INTENTS:
         trace.emit("guardrail", "Input guardrail", "asked for the answer: guiding instead of giving it")
-        return Move(Action.REDIRECT, InputLabel.ANSWER_REQUEST, fixed=socratic.REDIRECT_ANSWER)
+        return Move(Action.GUIDE, InputLabel.ANSWER_REQUEST, intent="help", require_question=True,
+                    brief="The learner requested the final answer. Provide a relevant clue and one concrete step instead.")
     trace.emit("guardrail", "Input guardrail", "passed")
     return None
 

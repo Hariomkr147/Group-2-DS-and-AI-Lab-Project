@@ -175,6 +175,7 @@ class TutorReply(BaseModel):
     wrong_step: int | None = None      # first wrong line of the learner's working (1-based), when working was sent
     chapter: Chapter | None = None
     generation: Literal["hosted", "extractive"] | None = None
+    model_provider: str | None = None  # actual writer, including an explicitly labelled recovery model
     latency: Latency | None = None     # how long the turn took; a replay returns the original turn's numbers
 
 

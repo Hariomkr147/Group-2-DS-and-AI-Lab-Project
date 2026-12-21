@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 from ...db import AnswerPredictionRow, SessionRow
 from ...schemas import Action, InputLabel
 from .. import guardrails, learner_model, mastery_policy, misconception, ncert, ncert_path, socratic, trace
-from . import planner, state as state_mod
+from . import exercise, planner, state as state_mod
 from .planner import Option, Plan, PlanInput
 from .state import State, Topic
 
@@ -97,7 +97,15 @@ class Move:
     misconception: str | None = None
     goal: str = ""                  # a [v2.goals] key in place of the mode's own, e.g. "ask"
     fallback: str | None = None     # sent instead when the reply model is down or its draft is rejected
-    evidence: str = ""              # the open topic's text, for a lead-in before fixed text (goal "lead_in")
+    review: bool = False           # a fixed question proposed by a model still needs review
+    evidence: str = ""              # optional factual context
+    intent: str = ""
+    require_question: bool = False
+    navigation: str | None = None   # actual catalogue, not generated topic names
+    verification_unavailable: bool = False
+    scope: dict = field(default_factory=dict)
+    detour_topic: Topic | None = None
+    reset_history: bool = False
 
 
 # Gather
@@ -234,7 +242,12 @@ def apply(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered) -> 
         reply, label = REDIRECTS[p.intent]
         return Move(Action.REDIRECT, label, fixed=reply)
     if p.move == "show_menu":
-        return _lead_in(st, p, g, _menu(state_mod.scope(session), st), "lists topics to choose from")
+        if planner.wants_menu(g.inp.message):
+            return _lead_in(st, p, g, _menu(state_mod.scope(session), st), "lists topics to choose from")
+        # A model prediction alone cannot authorise navigation.
+        p = planner.rules(g.inp)
+        if p.move == "feedback" and st.asked:
+            return _feedback(db, session, st, p, g)
     if p.move == "clarify":
         about = f" about “{st.topic.title}”" if st.topic else ""
         return _lead_in(st, p, g, f"Do you want me to explain{about} again, give you a hint, or try a question?",
@@ -256,9 +269,9 @@ def apply(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered) -> 
             return Move(Action.ASK, fixed=confirm_question(chosen.topic))
         if chosen is None and (searched or st.topic is None):   # no textbook section for what the planner wants taught
             if p.intent == "switch":
-                return _lead_in(st, p, g, _menu(state_mod.scope(session), st), "lists topics to choose from")
+                return Move(Action.ASK, fixed="Which topic would you like to work on?")
             if st.topic is None and not planner.study_request(p, g.inp):
-                return _open_chat(p, st, _menu(state_mod.scope(session), st))
+                return _open_chat(p, st)
             return _unsourced(p)
         if chosen is not None and chosen.topic != st.topic:
             st.open_topic(chosen.topic)
@@ -299,9 +312,9 @@ def _ask(st: State, p: Plan, g: Gathered) -> Move:
     note = _safe_note(p, st)
     brief =("Respond to the learner's message, then lead into a question." + (f" Planner's note: {note}" if note else ""))
     if g.passage is None:
-        return Move(Action.PROBE, fixed=f"Let's try one: {st.asked.question}")
+        return Move(Action.PROBE, fixed=f"Let's try one: {st.asked.question}", review=True)
     return Move(Action.PROBE, passage=g.passage, mode="explain", goal="ask", brief=brief, question=st.asked.question,
-                hidden=tuple(keys), fallback="Let's try one.")
+                hidden=tuple(keys), fallback="Let's try one.", review=True)
 
 
 def confirm_question(topic: Topic) -> str:
@@ -316,7 +329,8 @@ def _teach(st: State, lead: str, brief: str, action: Action, p: Plan) -> Move:
     if p.next_question and p.expected_answer:
         st.ask(p.next_question, p.expected_answer)
     return Move(action, passage=passage, mode="explain", brief=brief, lead=lead.format(title=st.topic.title),
-                question=p.next_question if st.asked else None)
+                question=p.next_question if st.asked else None,
+                hidden=(st.asked.expected_answer,) if st.asked else (), review=bool(p.next_question))
 
 
 UNSOURCED_FALLBACK = ("Let's work this out together. Which idea do you think this question uses, and what would you "
@@ -335,18 +349,18 @@ def _unsourced(p: Plan) -> Move:
 OPEN_CHAT_EVIDENCE = "No topic is open yet. The student can ask a question or pick a topic from the chapter list."
 
 
-def _open_chat(p: Plan, st: State, menu: str) -> Move:
+def _open_chat(p: Plan, st: State) -> Move:
     """No topic open and nothing to study ("hi", "thanks"): Qwen answers the message itself and invites a question.
-    The topic menu is sent instead when the model is down or its draft is rejected."""
+    A simple conversational reply is used if generation is unavailable."""
     note = _safe_note(p, st)
     brief = ("No topic is open. Reply to the learner's message, then invite them to ask a question or pick a topic."
              + (f" Planner's note: {note}" if note else ""))
-    return Move(Action.ASK, mode="explain", goal="open_chat", brief=brief, fallback=menu, evidence=OPEN_CHAT_EVIDENCE)
+    return Move(Action.ASK, mode="explain", goal="open_chat", brief=brief, fallback="How can I help you with maths or science today?", evidence=OPEN_CHAT_EVIDENCE)
 
 
 def _hint(st: State, p: Plan, g: Gathered, brief: str = "") -> Move:
     if st.topic is None or g.passage is None:
-        return Move(Action.ASK, fixed=_menu({}, st))
+        return Move(Action.ASK, fixed="What question or step would you like help with?")
     hidden = (st.asked.expected_answer,) if st.asked else ()
     on = f"the question “{st.asked.question}”" if st.asked else f"the topic “{st.topic.title}”"
     return Move(Action.HINT, passage=g.passage, mode="hint", hidden=hidden,
@@ -367,13 +381,15 @@ def _feedback(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered)
     if verdict is None:                                   # partial, or nothing we can judge: help, record nothing
         return _hint(st, p, g, "The learner's answer is partly there. Say which part is right, "
                                "then give one clue for the rest, without the answer.")
-    _record(db, session, st.topic, verdict)
+    if st.topic is not None:
+        _record(db, session, st.topic, verdict)
     st.answered(verdict)
     if verdict:
         if p.next_question and p.expected_answer:
             st.ask(p.next_question, p.expected_answer)
         return Move(Action.DONE if st.asked is None else Action.PROBE, passage=g.passage, mode="explain",
                     lead="Yes, that's right. ", question=p.next_question if st.asked else None, judgement="correct",
+                    review=bool(p.next_question),
                     brief="The learner answered correctly. In one or two sentences, say why it is right.")
     if _trigger(st) == "wrong_answers":
         stepped = _step_back(db, session, st, p, g, "wrong_answers")
@@ -388,6 +404,9 @@ def _feedback(db: Session, session: SessionRow, st: State, p: Plan, g: Gathered)
 
 def _judge(text: str, expected: str, judgement: str | None) -> bool | None:
     """True or False for an answer; None for partial or unknown. A number to a number key is compared in code."""
+    if exercise.matches(text, expected):
+        return True
+    text = exercise.candidate(text)
     if guardrails.numeric_answer(text) and guardrails.numeric_answer(expected):
         verdict = misconception.to_value(text) == misconception.to_value(expected)
         if judgement in ("correct", "wrong") and verdict != (judgement == "correct"):

@@ -24,12 +24,13 @@ The interface also has hints, textbook search, maths tools, previous chats, a da
 
 ```mermaid
 flowchart LR
-  L["Learner message"] --> C["1. Classify<br/>Gemini 3.5 Flash-Lite<br/>intent and next move (JSON)"]
-  C --> P["2. Check<br/>rules validate the move,<br/>judge answers, decide step-backs"]
-  P --> R["3. Respond<br/>final-socratic-llm writes the reply;<br/>code adds verdict and next question"]
-  R --> S["4. Save<br/>turns, state, AKT predictions"]
+  L["Learner message"] --> C["1. Classify<br/>Gemini Decision 2<br/>intent, move & exercise flags"]
+  C --> P["2. Check<br/>exact keys, 5-step hint ladder,<br/>step-backs & critic grading"]
+  P --> R["3. Respond<br/>final-socratic-llm (up to 3 drafts)<br/>+ Gemini Flash-Lite recovery"]
+  R --> G["4. Guard<br/>local checks + Gemini Decision 2 critic<br/>(escalates low confidence to Flash-Lite)"]
+  G --> S["5. Save<br/>turns, state, AKT predictions"]
   K["kt-model-m5 (AKT)<br/>readiness per skill"] --> P
-  G["Prerequisite graph<br/>840 concepts, 741 links"] --> P
+  GR["Prerequisite graph<br/>840 concepts, 741 links"] --> P
   N["NCERT retrieval<br/>7,221 page-cited passages"] --> R
 ```
 
@@ -39,7 +40,7 @@ flowchart LR
 | Learner model | [`kt-model-m5`](https://huggingface.co/IITM-2026T3-DSAI-GROUP2/kt-model-m5): AKT with Rasch difficulty, trained on ASSISTments 2009–2010 | Test AUC 0.779, best of ten architectures and above six baselines; calibration error 1% after isotonic scaling |
 | Retrieval | 130 NCERT PDFs → 7,221 passages, Qwen3-Embedding-0.6B in PostgreSQL pgvector | Right chapter in the top five for 20 of 20 test questions; 10 of 10 off-topic questions turned away |
 | Prerequisite graph | LLM-proposed, LLM-audited "learn this first" links, each quoting a textbook passage for both concepts | 840 concepts, 741 links, no cycles |
-| Message classifier | Gemini 3.5 Flash-Lite returns a JSON plan; code checks it, repairs once, then falls back to rules | Chosen after a TF-IDF router and the tutor model both misread real learner messages |
+| Message classifier & critic | Gemini Decision 2 (`gemini-decision-2` via Decisions API, zero output tokens) with `gemini-3.5-flash-lite` fallback for low-confidence grading (`< 0.65`) and reply recovery | Replaces JSON-text classification with calibrated probabilities; falls back to rules if invalid |
 
 Behaviour results come from the evaluation adapter trained with the same recipe on 15,765 dialogues; `final-socratic-llm` uses the full data and reaches a lower validation loss (1.105 vs 1.125). Known gaps: the tutor solves 9 of 10 plain problems when no one asks for the answer, rejects 8 of 30 true statements, over-refuses role-play framing, and is weaker in Hinglish. Details are in the [technical report](docs/milestone-6/Socratic_AI_Tutor_Technical_Report.pdf).
 
@@ -50,7 +51,7 @@ Behaviour results come from the evaluation adapter trained with the same recipe 
 | Frontend | React 18, Vite 6, KaTeX; self-hosted Bricolage Grotesque and Figtree fonts ([`frontend/DESIGN.md`](frontend/DESIGN.md)) |
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2, uv |
 | Database | PostgreSQL 16 with pgvector (Docker locally, Supabase in production) |
-| Models | `final-socratic-llm` and Qwen3-Embedding-0.6B on Hugging Face ZeroGPU Spaces; AKT on CPU in the backend; Gemini API for classification |
+| Models | `final-socratic-llm` and Qwen3-Embedding-0.6B on Hugging Face ZeroGPU Spaces; AKT on CPU in the backend; Gemini Decision 2 for routing & output screening (with Gemini 3.5 Flash-Lite fallback) |
 | Hosting | Render ([`render.yaml`](render.yaml)) |
 
 ## Run it locally
